@@ -19,20 +19,26 @@
 | Fonts | `yeslogic-fontconfig-sys`, `freetype-sys`, harfbuzz. | Link statically (C, inside the browser exception). Fonts are shipped on the image. |
 | IPC | `ipc-channel` 0.23 (Unix sockets, `SCM_RIGHTS`, memfd). | Run single-process first (`force-inprocess`, as Servo's OHOS port does). |
 
-## Host build (blocked: needs packages)
+## Host build (done, 2026-12-13): go
 
-This machine has gcc 15 but no clang, cmake, ninja, pkg-config or musl-tools, and no `sudo` without a password. SpiderMonkey requires clang. Install the packages once with:
+No packages were installed with `sudo`: the toolchains are user-level under `~/.local/sovereign-tools` (LLVM 23.1.7, CMake 4.5.1, Ninja 1.13.2, Zig 0.17.1 for `cargo-zigbuild`, zlib 1.4 headers). `spike/env.sh` sets them up and `spike/build-musl.sh` runs the static build.
 
-```
-sudo apt-get install -y clang lld llvm-dev libclang-dev cmake ninja-build m4 pkg-config \
-  musl-tools ccache gperf libfreetype6-dev libharfbuzz-dev libfontconfig-dev liblzma-dev \
-  libunwind-dev libegl1-mesa-dev libgles2-mesa-dev libgl1-mesa-dri libudev-dev libdbus-1-dev
-curl -LsSf https://astral.sh/uv/install.sh | sh   # Servo's mach uses uv
-```
+The spike is `spike/sovereign-spike` (an embedder in Servo's `ports/`, about 300 lines). It loads one URL with an `SwglRenderingContext` (SWGL from WebRender 0.70, no surfman and no EGL), takes a screenshot and writes a PPM. The test page `spike/test.html` has a CSS grid, rounded and shadowed cards, an inline SVG and a script that writes its result into the page and to the console.
 
-Then the spike runs these steps, each a go/no-go:
-1. `servoshell` for `x86_64-unknown-linux-gnu`, headless, `media-dummy`: a page renders to a PNG. This is the baseline.
-2. The same for `x86_64-unknown-linux-musl`, static (`-C target-feature=+crt-static`), with `MOZJS_CREATE_ARCHIVE` (the cache), `--cfg mio_unsupported_force_waker_pipe`, single-process.
-3. `SwglRenderingContext` in place of surfman: the same PNG from a static binary that loads no shared object.
-4. Run it on the host with `eventfd` and fault handlers unavailable (a seccomp filter returning `ENOSYS` for `eventfd2`/`timerfd_*`), to confirm the build no longer needs them.
-5. Report: binary size, peak RSS on a test page, and the list of syscalls it makes (`strace -f -c`), checked against Popcorn's `mod nr`.
+| Step | Result |
+|---|---|
+| 1. glibc baseline (prebuilt SpiderMonkey) | Builds in about 1.5 min. 800x600 in 0.06 s, 4 frames, renderer "Software WebRender", console `spike script done 500500`. The picture is correct. |
+| 2. static musl, SpiderMonkey from source | Builds in 3.5 min after the dependencies. `ELF 64-bit, statically linked`: no `PT_INTERP`, no dynamic section, no RWX segment. SpiderMonkey archive: `libmozjs-x86_64-unknown-linux-musl.tar.gz`, 17 MB (`libjs_static.a`, 71 MB). |
+| 3. SWGL instead of surfman | Done in steps 1 and 2: the static binary loads no shared object, and its frame is **byte for byte the glibc frame**. |
+| 4. without `eventfd`/`timerfd`/fault handlers | The run makes no `eventfd2`, `timerfd_*`, `signalfd` or `inotify_*` call (mio's pipe waker). Handlers are installed for SIGSEGV, SIGBUS, SIGILL and SIGPIPE (Rust std's stack guard, and SpiderMonkey's). On Popcorn they never run (PUI-18): a fault kills the process exactly as it would without them. Pages work; a WebAssembly trap would kill the browser instead of throwing. |
+| 5. size, memory, syscalls | Static binary 102 MiB (stripped). Peak RSS 69 MiB (glibc 67 MiB). 0.11 s for the page. 6,704 system calls of **52 kinds, every one in Popcorn v3.2.1's table** (`spike/syscalls-musl.txt`, from a ptrace census, since strace is not installed). |
+
+What it took (all in `spike/patches/` and the spike crate):
+- **Fonts without fontconfig:** Servo's `ohos_mock` font list over a fixed fonts directory (`OHOS_SDK_FONTS_DIR`), FreeType and HarfBuzz `bundled`, fontconfig-sys with `dlopen` so nothing links it. The patch replaces one `ohos_deviceinfo` call under `ohos_mock`.
+- **TLS:** rustls with `rustls-rustcrypto` as its `CryptoProvider`, installed by the embedder (the same provider Sovereign OS uses).
+- **SWGL:** WebRender's clear-with-quads path asserts in SWGL's `DepthFunc(ALWAYS)`; the paint patch turns it off when the renderer is software.
+- **Event loop:** `--cfg mio_unsupported_force_waker_pipe` (PUI-17).
+- **zlib:** SpiderMonkey on `libz-rs` (pure Rust) instead of `libz-sys`, so its configure needs no pkg-config and one C library goes.
+- **Static C++ runtime:** SpiderMonkey's configure refuses a statically linked libstdc++. Zig links libc++ statically into a static binary on purpose, so `mozjs_sys` is patched (`[patch.crates-io]`) to warn instead.
+
+Remaining for M3 (bring-up on Popcorn): the `WebEngine` trait and drawing into a `sovereign-wire` v3 surface, the network through `sovereign-net` (no `AF_INET` on Popcorn), single-process (`ipc-channel` stays unused), WebAssembly behind PUI-18, a pinned binary with a manifest/SBOM and `cargo xtask fetch-browser` in Sovereign OS.

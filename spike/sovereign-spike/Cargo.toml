@@ -1,0 +1,21 @@
+[package]
+name = "sovereign-spike"
+version = "0.0.1"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+
+[dependencies]
+servo = { path = "../../components/servo", default-features = false, features = ["js_jit", "bundled"] }
+paint_api = { package = "servo-paint-api", path = "../../components/shared/paint" }
+fontconfig_sys = { package = "yeslogic-fontconfig-sys", version = "6", features = ["dlopen"] }
+rustls = { workspace = true }
+rustls-rustcrypto = { version = "=0.1.0-pre.0", default-features = false, features = ["std", "zeroize", "tls12"] }
+swgl = "0.70"
+gleam = { workspace = true }
+glow = { workspace = true }
+dpi = { workspace = true }
+euclid = { workspace = true }
+image = { workspace = true }
+url = { workspace = true }
+webrender_api = { workspace = true }

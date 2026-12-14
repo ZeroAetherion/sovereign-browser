@@ -1,0 +1,69 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 8617d0440..cc9edd8a6 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -6,6 +6,7 @@ members = [
+     "components/xpath",
+     "ffi/capi",
+     "ports/servoshell",
++    "ports/sovereign-spike",
+     "tests/capi",
+     "tests/unit/*",
+ ]
+@@ -143,7 +144,7 @@ ipc-channel = "0.23"
+ itertools = "0.15"
+ jiff = "1.0.0"
+ jni = "0.22"
+-js = { package = "mozjs", version = "=0.28.0", default-features = false, features = ["intl", "libz-sys"] }
++js = { package = "mozjs", version = "=0.28.0", default-features = false, features = ["intl", "libz-rs"] }
+ k12 = "0.5"
+ keccak = "0.2"
+ keyboard-types = { version = "0.8.3", features = ["serde", "webdriver"] }
+@@ -466,6 +467,7 @@ lto = "thin"
+ codegen-units = 1
+ 
+ [patch.crates-io]
++mozjs_sys = { path = "../mozjs_sys" }
+ # If you need to temporarily test Servo with a local fork of some upstream
+ # crate, add that here. Use the form:
+ #
+diff --git a/components/fonts/platform/freetype/ohos/font_cache.rs b/components/fonts/platform/freetype/ohos/font_cache.rs
+index 96ba5ef4e..896fa252d 100644
+--- a/components/fonts/platform/freetype/ohos/font_cache.rs
++++ b/components/fonts/platform/freetype/ohos/font_cache.rs
+@@ -131,7 +131,12 @@ fn get_directory() -> Result<PathBuf, Box<dyn Error>> {
+ /// Helper function to parse the filename. The naming format is
+ /// <OS_VERSION>_<revision date>_font-cache.bin.
+ fn parse_filename() -> Result<String, Box<dyn Error>> {
+-    let filename = ohos_deviceinfo::get_incremental_version()
++    // Sovereign spike: ohos_mock off OpenHarmony has no device info.
++    #[cfg(ohos_mock)]
++    let version = Some("sovereign");
++    #[cfg(not(ohos_mock))]
++    let version = ohos_deviceinfo::get_incremental_version();
++    let filename = version
+         .map(|os_version| [os_version, CACHE_REVISION, CACHE_FILENAME_SUFFIX].concat())
+         .ok_or("OH_get_incremental_version failed")?;
+     Ok(filename)
+diff --git a/components/paint/painter.rs b/components/paint/painter.rs
+index 17f503ff3..33f68f39e 100644
+--- a/components/paint/painter.rs
++++ b/components/paint/painter.rs
+@@ -232,6 +232,9 @@ impl Painter {
+         ));
+ 
+         let painter_id = PainterId::next();
++        // Sovereign spike: SWGL (WebRender's CPU GL) supports only LESS/LEQUAL depth
++        // tests, so caches are cleared without quads there, as Firefox does.
++        let software = webrender_gl.get_string(gleam::gl::RENDERER).starts_with("Software");
+         let (mut webrender_renderer, webrender_api_sender) = webrender::create_webrender_instance(
+             webrender_gl.clone(),
+             Box::new(RenderNotifier::new(painter_id, paint.paint_proxy.clone())),
+@@ -262,6 +265,7 @@ impl Painter {
+                 render_backend_hooks: Some(Box::new(BoostWebRenderThread)),
+                 scene_builder_hooks: Some(Box::new(BoostWebRenderThread)),
+                 shared_font_namespace: Some(painter_id.into()),
++                clear_caches_with_quads: !software,
+                 ..Default::default()
+             },
+             None,

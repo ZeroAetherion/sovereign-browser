@@ -1,0 +1,13 @@
+--- a/mozjs/build/moz.configure/flags.configure
++++ b/mozjs/build/moz.configure/flags.configure
+@@ -76,7 +76,9 @@
+ 
+ @depends(when=link_libstdcxx_statically)
+ def check_libstdcxx_linkage():
+-    die("Firefox does not support linking statically with libstdc++")
++    # Sovereign spike: a static musl binary links zig's libc++ statically on
++    # purpose; there is no system C++ runtime to mismatch.
++    log.warning("linking the C++ runtime statically (static musl build)")
+ 
+ 
+ check_and_add_flag(

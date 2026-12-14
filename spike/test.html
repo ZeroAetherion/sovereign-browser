@@ -1,0 +1,23 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Sovereign spike</title>
+<style>
+ body { margin: 0; font-family: sans-serif; background: #161921; color: #d5d9e2; }
+ header { background: #4f8cff; color: white; padding: 16px 24px; font-size: 28px; }
+ .grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px; padding: 24px; }
+ .card { background: #2a2f3a; border-radius: 12px; padding: 16px; }
+ .hot { color: #e06c75; font-weight: bold; }
+</style></head>
+<body>
+<header>Sovereign Browser spike: Servo + SWGL</header>
+<div class="grid">
+ <div class="card">CSS grid, rounded corners, web text.</div>
+ <div class="card"><svg width="120" height="60"><circle cx="30" cy="30" r="25" fill="#4f8cff"/><rect x="70" y="10" width="40" height="40" fill="#e06c75"/></svg></div>
+ <div class="card" id="js">JavaScript did not run.</div>
+</div>
+<script>
+ const el = document.getElementById('js');
+ let s = 0; for (let i = 1; i <= 1000; i++) s += i;
+ el.innerHTML = 'JavaScript ran: sum(1..1000) = <span class="hot">' + s + '</span>, ' + navigator.userAgent.split(' ')[0];
+ console.log('spike script done ' + s);
+</script>
+</body></html>
