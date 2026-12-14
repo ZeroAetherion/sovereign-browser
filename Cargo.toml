@@ -1,0 +1,33 @@
+# Sovereign Browser: the engine-independent shell (this workspace) and the
+# Servo port (`port/`, built inside a pinned, patched Servo checkout by
+# `tools/build.sh`, because it must share Servo's lock file).
+[workspace]
+resolver = "3"
+members = ["shell"]
+exclude = ["port", "third_party"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+authors = ["The Sovereign Browser Contributors"]
+repository = "https://github.com/Zero19-85/sovereign-browser"
+license = "MPL-2.0"
+publish = false
+
+[workspace.dependencies]
+# Sovereign OS libraries, pinned to a commit of Zero19-85/Sovereign-OS
+# (MIT OR Apache-2.0; sovereign-gfx also BSD-2-Clause for its Spleen fonts).
+sovereign-sdk = { git = "https://github.com/Zero19-85/Sovereign-OS", rev = "167d6ba3903407ce4ce211d8c46d5378909cd5d4" }
+sovereign-gfx = { git = "https://github.com/Zero19-85/Sovereign-OS", rev = "167d6ba3903407ce4ce211d8c46d5378909cd5d4" }
+sovereign-wire = { git = "https://github.com/Zero19-85/Sovereign-OS", rev = "167d6ba3903407ce4ce211d8c46d5378909cd5d4" }
+sovereign-client = { git = "https://github.com/Zero19-85/Sovereign-OS", rev = "167d6ba3903407ce4ce211d8c46d5378909cd5d4" }
+sovereign-net = { git = "https://github.com/Zero19-85/Sovereign-OS", rev = "167d6ba3903407ce4ce211d8c46d5378909cd5d4" }
+tokio = { version = "1.54", default-features = false, features = ["net", "io-util", "rt", "time"] }
+sha2 = "0.10"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+unwrap_used = "warn"

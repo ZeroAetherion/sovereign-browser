@@ -1,5 +1,6 @@
 /target
-/third_party/servo
+/third_party
 /.cache
+/dist
 *.secrets
 secrets*

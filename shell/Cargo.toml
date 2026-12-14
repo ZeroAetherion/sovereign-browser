@@ -1,0 +1,24 @@
+[package]
+name = "sovereign-browser-shell"
+description = "Sovereign Browser's engine-independent shell: the WebEngine trait, a deterministic test engine, the browser window (toolbar, address bar) on sovereign-wire v3, and TCP through sovereign-netd for the engine"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+repository.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+sovereign-sdk.workspace = true
+sovereign-gfx.workspace = true
+sovereign-wire.workspace = true
+sovereign-client.workspace = true
+sovereign-net.workspace = true
+tokio.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

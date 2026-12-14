@@ -1,0 +1,31 @@
+# Built inside the prepared Servo tree (tools/prepare.sh links this
+# directory in as third_party/servo/ports/sovereign-browser), so the paths
+# below are relative to that place and the build uses Servo's lock file.
+[package]
+name = "sovereign-browser"
+description = "Sovereign Browser: Servo with SWGL software rendering in a Sovereign OS window"
+version = "0.1.0"
+edition = "2024"
+license = "MPL-2.0"
+publish = false
+
+[[bin]]
+name = "sovereign-browser"
+path = "src/main.rs"
+
+[dependencies]
+sovereign-browser-shell = { path = "../../../../shell" }
+servo = { path = "../../components/servo", default-features = false, features = ["js_jit", "bundled"] }
+net = { package = "servo-net", path = "../../components/net" }
+paint_api = { package = "servo-paint-api", path = "../../components/shared/paint" }
+fontconfig_sys = { package = "yeslogic-fontconfig-sys", version = "6", features = ["dlopen"] }
+rustls = { workspace = true }
+rustls-rustcrypto = { version = "=0.1.0-pre.0", default-features = false, features = ["std", "zeroize"] }
+swgl = "0.70"
+gleam = { workspace = true }
+glow = { workspace = true }
+dpi = { workspace = true }
+euclid = { workspace = true }
+image = { workspace = true }
+url = { workspace = true }
+webrender_api = { workspace = true }

@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<!-- This Source Code Form is subject to the terms of the Mozilla Public
+   - License, v. 2.0. If a copy of the MPL was not distributed with this
+   - file, You can obtain one at https://mozilla.org/MPL/2.0/. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Network test</title>
+<style>
+  body { margin: 0; font-family: sans-serif; background: #ffffff; color: #1d222e; }
+  h1 { margin: 0; padding: 20px 32px; background: #2b4c9c; color: #fff; font-size: 24px; }
+  table { margin: 20px 32px; border-collapse: collapse; font-size: 15px; }
+  td { border: 1px solid #c8d0e0; padding: 6px 14px; }
+  .bar { margin: 0 32px; height: 18px; background: linear-gradient(90deg, #e06c75, #e5c07b, #98c379, #61afef, #c678dd); border-radius: 9px; }
+</style>
+</head>
+<body>
+<h1>Network test page</h1>
+<table>
+  <tr><td>Fetched</td><td>through sovereign-netd</td></tr>
+  <tr><td>Rendered</td><td>by Servo with SWGL</td></tr>
+  <tr><td id="k">Script</td><td id="v">not run</td></tr>
+</table>
+<div class="bar"></div>
+<script>
+  document.getElementById("v").textContent = "ran: " + [3, 4, 5].map(n => n * n).join(" + ") + " = " + (9 + 16 + 25);
+</script>
+</body>
+</html>

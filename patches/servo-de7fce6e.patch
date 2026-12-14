@@ -1,0 +1,579 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index bd6c84360..e17256e55 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -3300,6 +3300,24 @@ dependencies = [
+  "web-sys",
+ ]
+ 
++[[package]]
++name = "glsl"
++version = "6.0.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "65c80dbf169ac31dbe6e0a69a7cef0b09ec9805f955da206ff1ee2e47895f836"
++dependencies = [
++ "nom 7.1.3",
++]
++
++[[package]]
++name = "glsl-to-cxx"
++version = "0.70.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "4e0e47d8bfde9e7abd7310744033979e3a184968828cd0c6e42b605784b28099"
++dependencies = [
++ "glsl",
++]
++
+ [[package]]
+ name = "glslopt"
+ version = "0.1.14"
+@@ -5087,6 +5105,15 @@ dependencies = [
+  "pkg-config",
+ ]
+ 
++[[package]]
++name = "libz-rs-sys"
++version = "0.6.9"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f03f646627118e75ffb67077e6c263a188ef0c84092e6459f073bf4d0e8def67"
++dependencies = [
++ "zlib-rs",
++]
++
+ [[package]]
+ name = "libz-sys"
+ version = "1.1.33"
+@@ -5515,8 +5542,6 @@ dependencies = [
+ [[package]]
+ name = "mozjs_sys"
+ version = "153.8.0-0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "c908d60b1ec57e192d370d84f91778e0c7b13b01d59b89e3defa3097d11e37f7"
+ dependencies = [
+  "bindgen",
+  "cc",
+@@ -5525,7 +5550,7 @@ dependencies = [
+  "flate2",
+  "icu_capi",
+  "libc",
+- "libz-sys",
++ "libz-rs-sys",
+  "mozjs_collator_glue",
+  "mozjs_locale_glue",
+  "mozjs_normalizer_glue",
+@@ -6549,7 +6574,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "54a351c59c9045dfd196da7bc84279dbe6d891c2fc0bb19b988de169dd60f1c9"
+ dependencies = [
+  "libc",
+- "windows-sys 0.61.2",
++ "windows-sys 0.101.0",
+ ]
+ 
+ [[package]]
+@@ -7753,9 +7778,9 @@ dependencies = [
+ 
+ [[package]]
+ name = "rustls"
+-version = "0.23.48"
++version = "0.23.49"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "86c8de8f13bac4bb046743409c751e2343621c0293a805c143ede57c5c95c3f8"
++checksum = "4f50569e424c72a5b49c9f321ca3ecde65f8eb362d4e4c97d651575eb6bec11f"
+ dependencies = [
+  "aws-lc-rs",
+  "log",
+@@ -7814,6 +7839,35 @@ version = "0.2.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "eec689c0bc40ff2458a5977b6619cb718087084a18e02a131c599b62d05e1a5f"
+ 
++[[package]]
++name = "rustls-rustcrypto"
++version = "0.1.0-pre.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "c2856ab13701744c79101d343f8cebb5164eec3aafcf3ee1867b5b6033587daa"
++dependencies = [
++ "aead",
++ "aes-gcm",
++ "chacha20poly1305",
++ "crypto-common 0.2.2",
++ "der",
++ "digest 0.11.3",
++ "ecdsa",
++ "ed25519-dalek",
++ "getrandom 0.4.1",
++ "hmac",
++ "p256",
++ "p384",
++ "paste",
++ "pkcs8",
++ "rsa",
++ "rustls",
++ "rustls-pki-types",
++ "sec1",
++ "sha2 0.11.3",
++ "signature",
++ "x25519-dalek",
++]
++
+ [[package]]
+ name = "rustls-webpki"
+ version = "0.103.17"
+@@ -10280,6 +10334,79 @@ dependencies = [
+  "windows-sys 0.61.2",
+ ]
+ 
++[[package]]
++name = "sovereign-browser"
++version = "0.1.0"
++dependencies = [
++ "dpi",
++ "euclid",
++ "gleam",
++ "glow 0.17.0",
++ "image",
++ "rustls",
++ "rustls-rustcrypto",
++ "servo",
++ "servo-net",
++ "servo-paint-api",
++ "sovereign-browser-shell",
++ "swgl",
++ "url",
++ "webrender_api",
++ "yeslogic-fontconfig-sys",
++]
++
++[[package]]
++name = "sovereign-browser-shell"
++version = "0.1.0"
++dependencies = [
++ "sha2 0.10.9",
++ "sovereign-client",
++ "sovereign-gfx",
++ "sovereign-net",
++ "sovereign-sdk",
++ "sovereign-wire",
++ "tokio",
++]
++
++[[package]]
++name = "sovereign-client"
++version = "0.1.0"
++source = "git+https://github.com/Zero19-85/Sovereign-OS?rev=167d6ba3903407ce4ce211d8c46d5378909cd5d4#167d6ba3903407ce4ce211d8c46d5378909cd5d4"
++dependencies = [
++ "sovereign-gfx",
++ "sovereign-sdk",
++ "sovereign-wire",
++]
++
++[[package]]
++name = "sovereign-gfx"
++version = "0.1.0"
++source = "git+https://github.com/Zero19-85/Sovereign-OS?rev=167d6ba3903407ce4ce211d8c46d5378909cd5d4#167d6ba3903407ce4ce211d8c46d5378909cd5d4"
++
++[[package]]
++name = "sovereign-net"
++version = "0.1.0"
++source = "git+https://github.com/Zero19-85/Sovereign-OS?rev=167d6ba3903407ce4ce211d8c46d5378909cd5d4#167d6ba3903407ce4ce211d8c46d5378909cd5d4"
++dependencies = [
++ "rustls",
++ "rustls-rustcrypto",
++ "sovereign-sdk",
++ "webpki-roots",
++]
++
++[[package]]
++name = "sovereign-sdk"
++version = "0.1.0"
++source = "git+https://github.com/Zero19-85/Sovereign-OS?rev=167d6ba3903407ce4ce211d8c46d5378909cd5d4#167d6ba3903407ce4ce211d8c46d5378909cd5d4"
++dependencies = [
++ "rustix 1.1.6",
++]
++
++[[package]]
++name = "sovereign-wire"
++version = "0.1.0"
++source = "git+https://github.com/Zero19-85/Sovereign-OS?rev=167d6ba3903407ce4ce211d8c46d5378909cd5d4#167d6ba3903407ce4ce211d8c46d5378909cd5d4"
++
+ [[package]]
+ name = "speexdsp-resampler"
+ version = "0.1.0"
+@@ -10627,6 +10754,18 @@ version = "0.1.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "e454d048db5527d000bfddb77bd072bbf3a1e2ae785f16d9bd116e07c2ab45eb"
+ 
++[[package]]
++name = "swgl"
++version = "0.70.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "572f955ee15b7e474bca393377eef1332f80e7605f13f3d12296bcbfbe1a9004"
++dependencies = [
++ "cc",
++ "gleam",
++ "glsl-to-cxx",
++ "webrender_build",
++]
++
+ [[package]]
+ name = "syn"
+ version = "2.0.119"
+@@ -13221,6 +13360,12 @@ dependencies = [
+  "syn 3.0.4",
+ ]
+ 
++[[package]]
++name = "zlib-rs"
++version = "0.6.9"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "aa76918995d776d9dd34d371030be228d021137449771493d56e29f77e4148ac"
++
+ [[package]]
+ name = "zmij"
+ version = "1.0.23"
+diff --git a/Cargo.toml b/Cargo.toml
+index 8617d0440..1202b33ae 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -6,6 +6,7 @@ members = [
+     "components/xpath",
+     "ffi/capi",
+     "ports/servoshell",
++    "ports/sovereign-browser",
+     "tests/capi",
+     "tests/unit/*",
+ ]
+@@ -143,7 +144,7 @@ ipc-channel = "0.23"
+ itertools = "0.15"
+ jiff = "1.0.0"
+ jni = "0.22"
+-js = { package = "mozjs", version = "=0.28.0", default-features = false, features = ["intl", "libz-sys"] }
++js = { package = "mozjs", version = "=0.28.0", default-features = false, features = ["intl", "libz-rs"] }
+ k12 = "0.5"
+ keccak = "0.2"
+ keyboard-types = { version = "0.8.3", features = ["serde", "webdriver"] }
+@@ -466,6 +467,7 @@ lto = "thin"
+ codegen-units = 1
+ 
+ [patch.crates-io]
++mozjs_sys = { path = "../mozjs_sys" }
+ # If you need to temporarily test Servo with a local fork of some upstream
+ # crate, add that here. Use the form:
+ #
+diff --git a/components/fonts/platform/freetype/ohos/font_cache.rs b/components/fonts/platform/freetype/ohos/font_cache.rs
+index 96ba5ef4e..93a08ae7f 100644
+--- a/components/fonts/platform/freetype/ohos/font_cache.rs
++++ b/components/fonts/platform/freetype/ohos/font_cache.rs
+@@ -131,7 +131,12 @@ fn get_directory() -> Result<PathBuf, Box<dyn Error>> {
+ /// Helper function to parse the filename. The naming format is
+ /// <OS_VERSION>_<revision date>_font-cache.bin.
+ fn parse_filename() -> Result<String, Box<dyn Error>> {
+-    let filename = ohos_deviceinfo::get_incremental_version()
++    // Sovereign Browser: ohos_mock off OpenHarmony has no device info.
++    #[cfg(ohos_mock)]
++    let version = Some("sovereign");
++    #[cfg(not(ohos_mock))]
++    let version = ohos_deviceinfo::get_incremental_version();
++    let filename = version
+         .map(|os_version| [os_version, CACHE_REVISION, CACHE_FILENAME_SUFFIX].concat())
+         .ok_or("OH_get_incremental_version failed")?;
+     Ok(filename)
+diff --git a/components/fonts/platform/freetype/ohos/font_list.rs b/components/fonts/platform/freetype/ohos/font_list.rs
+index 0891c2bd7..8eb6f8988 100644
+--- a/components/fonts/platform/freetype/ohos/font_list.rs
++++ b/components/fonts/platform/freetype/ohos/font_list.rs
+@@ -38,12 +38,21 @@ const UNICODE_BLOCK_SET_WORDS: usize = 6;
+ 
+ /// When testing the ohos font code on linux, we can pass the fonts directory of the SDK
+ /// via an environment variable.
++///
++/// Sovereign Browser: `SOVEREIGN_BROWSER_FONTS` overrides it at run time
++/// (the same binary renders reference frames on a build host).
+ #[cfg(ohos_mock)]
+-static OHOS_FONTS_DIR: &str = env!("OHOS_SDK_FONTS_DIR");
++static OHOS_FONTS_DIR: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
++    std::env::var("SOVEREIGN_BROWSER_FONTS")
++        .ok()
++        .filter(|dir| !dir.is_empty())
++        .unwrap_or_else(|| env!("OHOS_SDK_FONTS_DIR").to_string())
++});
+ 
+ /// On OpenHarmony devices the fonts are always located here.
+ #[cfg(not(ohos_mock))]
+-static OHOS_FONTS_DIR: &str = "/system/fonts";
++static OHOS_FONTS_DIR: std::sync::LazyLock<String> =
++    std::sync::LazyLock::new(|| "/system/fonts".to_string());
+ 
+ #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+ // HarmonyOS only comes in Condensed and Normal variants
+@@ -114,7 +123,7 @@ pub(super) struct FontList {
+ 
+ fn enumerate_font_files() -> io::Result<Vec<PathBuf>> {
+     let mut font_list = vec![];
+-    for elem in fs::read_dir(OHOS_FONTS_DIR)?.flatten() {
++    for elem in fs::read_dir(&*OHOS_FONTS_DIR)?.flatten() {
+         if elem.file_type().is_ok_and(|file_type| file_type.is_file()) {
+             let name = elem.file_name();
+             let raw_name = name.as_bytes();
+@@ -383,10 +392,28 @@ impl FontList {
+         if filename.starts_with("/") {
+             String::from(filename)
+         } else {
+-            format!("{OHOS_FONTS_DIR}/{filename}")
++            format!("{}/{filename}", *OHOS_FONTS_DIR)
+         }
+     }
+ 
++    /// Sovereign Browser ships DejaVu: the generic families map to it.
++    #[cfg(ohos_mock)]
++    fn fallback_font_aliases() -> Vec<FontAlias> {
++        [
++            ("serif", "DejaVu Serif", None),
++            ("sans-serif", "DejaVu Sans", None),
++            ("monospace", "DejaVu Sans Mono", Some(400)),
++        ]
++        .into_iter()
++        .map(|(from, to, weight)| FontAlias {
++            from: from.to_string(),
++            to: to.to_string(),
++            weight,
++        })
++        .collect()
++    }
++
++    #[cfg(not(ohos_mock))]
+     fn fallback_font_aliases() -> Vec<FontAlias> {
+         let aliases = vec![
+             // Note: ideally the aliases should be read from fontconfig.json
+@@ -536,6 +563,9 @@ pub fn fallback_font_families(options: FallbackFontSelectionOptions) -> Vec<&'st
+ pub(crate) fn default_system_generic_font_family(
+     generic: GenericFontFamily,
+ ) -> LowercaseFontFamilyName {
++    #[cfg(ohos_mock)]
++    let default_font = "DejaVu Sans".into();
++    #[cfg(not(ohos_mock))]
+     let default_font = "HarmonyOS Sans".into();
+     match generic {
+         GenericFontFamily::Monospace => {
+@@ -556,7 +586,7 @@ mod test {
+     #[test]
+     fn test_get_system_font_families() {
+         use super::get_system_font_families;
+-        let fonts_dir = PathBuf::from(super::OHOS_FONTS_DIR);
++        let fonts_dir = PathBuf::from(&*super::OHOS_FONTS_DIR);
+         let families = get_system_font_families(vec![fonts_dir.join("NotoSansCJK-Regular.ttc")]);
+         assert_eq!(families.len(), 10);
+         let sorted_families = families
+diff --git a/components/net/connector.rs b/components/net/connector.rs
+index d13b910a3..58e712e26 100644
+--- a/components/net/connector.rs
++++ b/components/net/connector.rs
+@@ -6,12 +6,13 @@ use std::cell::RefCell;
+ use std::collections::hash_map::HashMap;
+ use std::convert::TryFrom;
+ use std::error::Error;
+-use std::sync::{Arc, LazyLock};
++use std::pin::Pin;
++use std::sync::{Arc, LazyLock, OnceLock};
+ use std::time::Duration;
+ use std::{fmt, io};
+ 
+ use futures::task::{Context, Poll};
+-use futures::{Future, TryFutureExt};
++use futures::{Future, FutureExt, TryFutureExt};
+ use http::uri::{Authority, Uri as Destination};
+ use http_body_util::combinators::BoxBody;
+ use hyper::body::Bytes;
+@@ -31,7 +32,8 @@ use rustls::crypto::CryptoProvider;
+ use rustls::{CipherSuite, ClientConfig, NamedGroup, ProtocolVersion};
+ use rustls_pki_types::{CertificateDer, ServerName, UnixTime};
+ use servo_config::pref;
+-use tokio::net::TcpStream;
++use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
++use tokio::net::{TcpStream, UnixStream};
+ use tower::Service;
+ 
+ use crate::async_runtime::spawn_task;
+@@ -44,6 +46,97 @@ pub const ALPN_H2: &str = "h2";
+ 
+ const HTTP2_MAX_HEADER_LIST_SIZE: u32 = 64 * 1024;
+ 
++/// Sovereign Browser: an embedder's own way to open TCP connections. On
++/// Sovereign OS there are no `AF_INET` sockets: the embedder asks
++/// `sovereign-netd` for the connection, and the `AF_UNIX` stream it gets
++/// back carries the TCP bytes. TLS still runs here, in this process.
++pub type ConnectHook = Box<
++    dyn Fn(String, u16) -> Pin<Box<dyn Future<Output = io::Result<UnixStream>> + Send>>
++        + Send
++        + Sync,
++>;
++
++static CONNECT_HOOK: OnceLock<ConnectHook> = OnceLock::new();
++
++/// Open every HTTP(S) connection through `hook` from now on. Returns
++/// `false` if a hook was set already.
++pub fn set_connect_hook(hook: ConnectHook) -> bool {
++    CONNECT_HOOK.set(hook).is_ok()
++}
++
++/// A connection: a TCP socket, or a stream from the [`ConnectHook`].
++pub enum NetStream {
++    Tcp(TcpStream),
++    Hooked(UnixStream),
++}
++
++impl AsyncRead for NetStream {
++    fn poll_read(
++        self: Pin<&mut Self>,
++        cx: &mut Context<'_>,
++        buf: &mut ReadBuf<'_>,
++    ) -> Poll<io::Result<()>> {
++        match self.get_mut() {
++            NetStream::Tcp(stream) => Pin::new(stream).poll_read(cx, buf),
++            NetStream::Hooked(stream) => Pin::new(stream).poll_read(cx, buf),
++        }
++    }
++}
++
++impl AsyncWrite for NetStream {
++    fn poll_write(
++        self: Pin<&mut Self>,
++        cx: &mut Context<'_>,
++        buf: &[u8],
++    ) -> Poll<io::Result<usize>> {
++        match self.get_mut() {
++            NetStream::Tcp(stream) => Pin::new(stream).poll_write(cx, buf),
++            NetStream::Hooked(stream) => Pin::new(stream).poll_write(cx, buf),
++        }
++    }
++
++    fn poll_write_vectored(
++        self: Pin<&mut Self>,
++        cx: &mut Context<'_>,
++        bufs: &[io::IoSlice<'_>],
++    ) -> Poll<io::Result<usize>> {
++        match self.get_mut() {
++            NetStream::Tcp(stream) => Pin::new(stream).poll_write_vectored(cx, bufs),
++            NetStream::Hooked(stream) => Pin::new(stream).poll_write_vectored(cx, bufs),
++        }
++    }
++
++    fn is_write_vectored(&self) -> bool {
++        match self {
++            NetStream::Tcp(stream) => stream.is_write_vectored(),
++            NetStream::Hooked(stream) => stream.is_write_vectored(),
++        }
++    }
++
++    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
++        match self.get_mut() {
++            NetStream::Tcp(stream) => Pin::new(stream).poll_flush(cx),
++            NetStream::Hooked(stream) => Pin::new(stream).poll_flush(cx),
++        }
++    }
++
++    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
++        match self.get_mut() {
++            NetStream::Tcp(stream) => Pin::new(stream).poll_shutdown(cx),
++            NetStream::Hooked(stream) => Pin::new(stream).poll_shutdown(cx),
++        }
++    }
++}
++
++impl Connection for NetStream {
++    fn connected(&self) -> Connected {
++        match self {
++            NetStream::Tcp(stream) => stream.connected(),
++            NetStream::Hooked(_) => Connected::new(),
++        }
++    }
++}
++
+ #[derive(Clone)]
+ pub struct ServoHttpConnector {
+     inner: HyperHttpConnector,
+@@ -60,10 +153,10 @@ impl ServoHttpConnector {
+ }
+ 
+ impl Service<Destination> for ServoHttpConnector {
+-    type Response = TokioIo<TcpStream>;
++    type Response = TokioIo<NetStream>;
+     type Error = ConnectionError;
+     type Future =
+-        std::pin::Pin<Box<dyn Future<Output = Result<TokioIo<TcpStream>, ConnectionError>> + Send>>;
++        std::pin::Pin<Box<dyn Future<Output = Result<TokioIo<NetStream>, ConnectionError>> + Send>>;
+ 
+     fn call(&mut self, dest: Destination) -> Self::Future {
+         // Perform host replacement when making the actual TCP connection.
+@@ -88,9 +181,27 @@ impl Service<Destination> for ServoHttpConnector {
+             }
+         }
+ 
++        if let Some(hook) = CONNECT_HOOK.get() {
++            let host = new_dest.host().unwrap_or_default();
++            // `[::1]` and the like: the hook takes the bare address.
++            let host = host.trim_start_matches('[').trim_end_matches(']').to_string();
++            let port = new_dest.port_u16().unwrap_or(
++                if new_dest.scheme_str().is_some_and(|scheme| scheme.eq_ignore_ascii_case("https")) {
++                    443
++                } else {
++                    80
++                },
++            );
++            return Box::pin(hook(host, port).map(|result| {
++                result
++                    .map(|stream| TokioIo::new(NetStream::Hooked(stream)))
++                    .map_err(|error| ConnectionError::HttpError(BoxError::from(error)))
++            }));
++        }
+         Box::pin(
+             self.inner
+                 .call(new_dest)
++                .map_ok(|io| TokioIo::new(NetStream::Tcp(io.into_inner())))
+                 .map_err(|error| ConnectionError::HttpError(BoxError::from(error))),
+         )
+     }
+@@ -632,10 +743,10 @@ impl ProxyConnector {
+ 
+ // Just forward everything to the inner type except that we modify the errors returned.
+ impl Service<Destination> for ProxyConnector {
+-    type Response = TokioIo<TcpStream>;
++    type Response = TokioIo<NetStream>;
+     type Error = ConnectionError;
+     type Future =
+-        std::pin::Pin<Box<dyn Future<Output = Result<TokioIo<TcpStream>, ConnectionError>> + Send>>;
++        std::pin::Pin<Box<dyn Future<Output = Result<TokioIo<NetStream>, ConnectionError>> + Send>>;
+ 
+     fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+         self.client
+diff --git a/components/paint/painter.rs b/components/paint/painter.rs
+index 17f503ff3..e1eb9f19c 100644
+--- a/components/paint/painter.rs
++++ b/components/paint/painter.rs
+@@ -232,6 +232,10 @@ impl Painter {
+         ));
+ 
+         let painter_id = PainterId::next();
++        // Sovereign Browser: SWGL (WebRender's CPU GL) supports only LESS/LEQUAL depth
++        // tests, so caches are cleared without quads there, as Firefox does; and its
++        // built-in shaders have no DITHERING variant (ps_quad_gradient would not link).
++        let software = webrender_gl.get_string(gleam::gl::RENDERER).starts_with("Software");
+         let (mut webrender_renderer, webrender_api_sender) = webrender::create_webrender_instance(
+             webrender_gl.clone(),
+             Box::new(RenderNotifier::new(painter_id, paint.paint_proxy.clone())),
+@@ -251,7 +255,7 @@ impl Painter {
+                 enable_aa: pref!(gfx_text_antialiasing_enabled),
+                 enable_subpixel_aa: pref!(gfx_subpixel_text_antialiasing_enabled),
+                 allow_texture_swizzling: pref!(gfx_texture_swizzling_enabled),
+-                enable_dithering: true,
++                enable_dithering: !software,
+                 clear_color,
+                 upload_method,
+                 workers,
+@@ -262,6 +266,7 @@ impl Painter {
+                 render_backend_hooks: Some(Box::new(BoostWebRenderThread)),
+                 scene_builder_hooks: Some(Box::new(BoostWebRenderThread)),
+                 shared_font_namespace: Some(painter_id.into()),
++                clear_caches_with_quads: !software,
+                 ..Default::default()
+             },
+             None,
