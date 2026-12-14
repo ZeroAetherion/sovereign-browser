@@ -1,6 +1,6 @@
 [package]
 name = "sovereign-browser-shell"
-description = "Sovereign Browser's engine-independent shell: the WebEngine trait, a deterministic test engine, the browser window (toolbar, address bar) on sovereign-wire v3, and TCP through sovereign-netd for the engine"
+description = "Sovereign Browser's engine-independent shell: the WebEngine trait, a deterministic test engine, the browser window (toolbar, address bar) on sovereign-wire v3, and TCP through gabriel-net-angel for the engine"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -14,6 +14,7 @@ sovereign-gfx.workspace = true
 sovereign-wire.workspace = true
 sovereign-client.workspace = true
 sovereign-net.workspace = true
+sovereign-bridge.workspace = true
 tokio.workspace = true
 sha2.workspace = true
 

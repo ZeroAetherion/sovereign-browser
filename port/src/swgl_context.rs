@@ -4,7 +4,7 @@
 
 //! A Servo `RenderingContext` over SWGL, WebRender's CPU implementation of
 //! OpenGL: no EGL, no GPU, no shared libraries, which is what a static
-//! binary on Popcorn has. Frames are read back into the window's surface.
+//! binary on Aetherion has. Frames are read back into the window's surface.
 
 use std::cell::Cell;
 use std::rc::Rc;

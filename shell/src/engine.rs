@@ -1,11 +1,13 @@
 //! The seam between the browser window and a web engine.
 //!
-//! [`WebEngine`] is all the shell knows of an engine: it loads and
-//! navigates, takes input in content pixels, runs its own work when the
-//! shell pumps it, and hands over finished frames as XRGB pixels. Servo
-//! with SWGL (WebRender's CPU OpenGL) is one engine (`port/`), the
-//! deterministic [`crate::test_engine::TestEngine`] another. A GPU engine
-//! (Vulkan/GSP, Phase 6) is a third implementation of the same trait: the
+//! [`WebEngine`] is all the shell knows of one tab's engine: it loads and
+//! navigates, takes input in content pixels, reports what changed when the
+//! shell pumps it, and hands over finished frames as XRGB pixels.
+//! [`EngineHost`] makes one per tab (a tab that sleeps drops its engine)
+//! and runs the work they share. Servo with SWGL (WebRender's CPU OpenGL)
+//! is one host (`port/`: one Servo, a `WebView` per tab), the
+//! deterministic [`crate::test_engine::TestHost`] another. A GPU engine
+//! (Vulkan/GSP, Phase 6) is a third implementation of the same traits: the
 //! shell does not change.
 
 use sovereign_gfx::Image;
@@ -93,6 +95,57 @@ pub enum Notice {
     Failed(String),
     /// A new frame is ready ([`WebEngine::take_frame`]).
     Frame,
+    /// A request was cancelled by the browser's filter
+    /// (`sovereign_net::blocklist`): the host and why.
+    Blocked {
+        /// The host asked for.
+        host: String,
+        /// The rule.
+        reason: String,
+    },
+    /// The page was sent to a sign-in redirect address
+    /// (`sovereign_bridge::loopback_redirect`); the engine did not load it.
+    Captured(String),
+    /// The answer to [`WebEngine::extract`].
+    Extract(Result<Page, String>),
+}
+
+/// What a page shows, as text ([`WebEngine::extract`]). All of it is
+/// written by the page: untrusted data.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Page {
+    /// `document.title`.
+    pub title: String,
+    /// The page's address.
+    pub url: String,
+    /// Its visible text.
+    pub text: String,
+    /// Its links: text and address.
+    pub links: Vec<(String, String)>,
+}
+
+impl Page {
+    /// The page as one text: title, address, text (at most `max_text`
+    /// bytes, cut on a character boundary) and up to `max_links` links.
+    pub fn render(&self, max_text: usize, max_links: usize) -> String {
+        let mut end = self.text.len().min(max_text);
+        while !self.text.is_char_boundary(end) {
+            end -= 1;
+        }
+        let cut = if end < self.text.len() { "\n[page text cut]" } else { "" };
+        let mut out = format!("Title: {}\nURL: {}\n\n{}{cut}\n", self.title.trim(), self.url, self.text[..end].trim());
+        if !self.links.is_empty() {
+            out.push_str("\nLinks:\n");
+            for (text, href) in self.links.iter().take(max_links) {
+                let text: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                out.push_str(&format!("- {} -> {href}\n", text.chars().take(120).collect::<String>()));
+            }
+            if self.links.len() > max_links {
+                out.push_str(&format!("({} more links)\n", self.links.len() - max_links));
+            }
+        }
+        out
+    }
 }
 
 /// A web engine the browser window drives.
@@ -111,10 +164,14 @@ pub trait WebEngine {
     fn forward(&mut self);
     /// The window gained (`true`) or lost the keyboard for the page.
     fn set_focused(&mut self, focused: bool);
+    /// The tab is shown in a pane (`true`) or hidden behind others.
+    fn set_visible(&mut self, _visible: bool) {}
+    /// Extract the page's text and links; the answer is a later
+    /// [`Notice::Extract`].
+    fn extract(&mut self);
     /// Input for the page.
     fn input(&mut self, input: Input);
-    /// Run whatever is pending (the engine's event loop, on this thread)
-    /// and report what changed.
+    /// Report what changed (after [`EngineHost::spin`]).
     fn pump(&mut self) -> Vec<Notice>;
     /// Copy the newest frame into `out` (the page area's size) if one came
     /// since the last call; returns whether it did.
@@ -122,4 +179,14 @@ pub trait WebEngine {
     /// Whether it wants to be pumped again soon even without a wake-up
     /// (loading, animating).
     fn busy(&self) -> bool;
+}
+
+/// Makes an engine per tab and runs what they share.
+pub trait EngineHost {
+    /// Its name, for logs (`servo`, `test`).
+    fn name(&self) -> &'static str;
+    /// A new engine with no page.
+    fn create(&mut self) -> Box<dyn WebEngine>;
+    /// Run whatever is pending (the engines' event loop, on this thread).
+    fn spin(&mut self) {}
 }

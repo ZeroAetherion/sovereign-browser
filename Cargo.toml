@@ -7,7 +7,7 @@ members = ["shell"]
 exclude = ["port", "third_party"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 authors = ["The Sovereign Browser Contributors"]
 repository = "https://github.com/Zero19-85/sovereign-browser"
@@ -22,6 +22,7 @@ sovereign-gfx = { git = "https://github.com/Zero19-85/Sovereign-OS", rev = "167d
 sovereign-wire = { git = "https://github.com/Zero19-85/Sovereign-OS", rev = "167d6ba3903407ce4ce211d8c46d5378909cd5d4" }
 sovereign-client = { git = "https://github.com/Zero19-85/Sovereign-OS", rev = "167d6ba3903407ce4ce211d8c46d5378909cd5d4" }
 sovereign-net = { git = "https://github.com/Zero19-85/Sovereign-OS", rev = "167d6ba3903407ce4ce211d8c46d5378909cd5d4" }
+sovereign-bridge = { git = "https://github.com/Zero19-85/Sovereign-OS", rev = "167d6ba3903407ce4ce211d8c46d5378909cd5d4" }
 tokio = { version = "1.54", default-features = false, features = ["net", "io-util", "rt", "time"] }
 sha2 = "0.10"
 

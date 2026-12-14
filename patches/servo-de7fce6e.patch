@@ -399,7 +399,7 @@ index d13b910a3..58e712e26 100644
  
 +/// Sovereign Browser: an embedder's own way to open TCP connections. On
 +/// Sovereign OS there are no `AF_INET` sockets: the embedder asks
-+/// `sovereign-netd` for the connection, and the `AF_UNIX` stream it gets
++/// `gabriel-net-angel` for the connection, and the `AF_UNIX` stream it gets
 +/// back carries the TCP bytes. TLS still runs here, in this process.
 +pub type ConnectHook = Box<
 +    dyn Fn(String, u16) -> Pin<Box<dyn Future<Output = io::Result<UnixStream>> + Send>>

@@ -7,19 +7,20 @@
 //!
 //! ```text
 //! sovereign-browser [OPTIONS] [ADDRESS]          a desktop window (default sovereign:start)
-//! sovereign-browser --headless --out FILE.ppm [--screen WxH] [OPTIONS] [ADDRESS...]
+//! sovereign-browser --headless --out FILE.ppm [--screen WxH] [OPTIONS] [ADDRESS [STEP...]]
 //!     render the window a desktop of that size would show, without a
-//!     compositor (each next ADDRESS typed in once the one before has been
-//!     shown), write it as a PPM and print its SHA-256
+//!     compositor, write it as a PPM and print its SHA-256; each STEP runs
+//!     once every pane's page has been shown: an ADDRESS is typed into the
+//!     address bar, +ADDRESS opens it in a new tab, @panes=N shows N panes
 //! OPTIONS: --engine servo|test   --ca FILE (extra trusted CAs, PEM)   --hosts FILE
 //! ```
 //!
-//! The network goes through `sovereign-netd` (Popcorn has no `AF_INET`):
-//! every HTTP(S) connection is a netd `Connect`, and TLS 1.3 (rustls with
+//! The network goes through `gabriel-net-angel` (Aetherion has no `AF_INET`):
+//! every HTTP(S) connection is a net angel `Connect`, and TLS 1.3 (rustls with
 //! the RustCrypto provider) runs here, in the browser's process. Files:
 //! `SOVEREIGN_BROWSER_SHARE` (default `/usr/share/sovereign-browser`:
 //! `pages/`, `fonts/`); `SOVEREIGN_BROWSER_FONTS` overrides the fonts
-//! directory, `SOVEREIGN_NET_SOCKET` netd's socket.
+//! directory, `SOVEREIGN_NET_SOCKET` the net angel's socket.
 
 #![forbid(unsafe_code)]
 
@@ -33,10 +34,10 @@ use std::time::Duration;
 use servo::{Opts, Preferences, ServoBuilder};
 use sovereign_browser_shell::address;
 use sovereign_browser_shell::app::{self, WakeSource};
-use sovereign_browser_shell::engine::WebEngine;
-use sovereign_browser_shell::test_engine::TestEngine;
+use sovereign_browser_shell::engine::EngineHost;
+use sovereign_browser_shell::test_engine::TestHost;
 
-use crate::servo_engine::{ServoEngine, ServoWaker};
+use crate::servo_engine::{ServoHost, ServoWaker};
 
 macro_rules! log {
     ($($t:tt)*) => {{
@@ -47,8 +48,9 @@ macro_rules! log {
 }
 
 const USAGE: &str = "usage: sovereign-browser [--engine servo|test] [--ca FILE] [--hosts FILE] [ADDRESS]
-       sovereign-browser --headless --out FILE.ppm [--screen WxH] [--engine servo|test] [--ca FILE] [--hosts FILE] [ADDRESS...]
-         (each next ADDRESS is typed into the address bar once the one before has been shown)";
+       sovereign-browser --headless --out FILE.ppm [--screen WxH] [--engine servo|test] [--ca FILE] [--hosts FILE] [ADDRESS [STEP...]]
+         (each STEP runs once every pane's page has been shown: ADDRESS typed into the address bar,
+          +ADDRESS in a new tab, @panes=N for N panes)";
 
 #[derive(Debug, Default)]
 struct Args {
@@ -103,22 +105,22 @@ fn install_tls() -> Result<(), String> {
     p.install_default().map_err(|_| "a TLS provider was installed already".to_string())
 }
 
-/// Every HTTP(S) connection through sovereign-netd.
-fn install_netd() {
+/// Every HTTP(S) connection through gabriel-net-angel.
+fn install_net_angel() {
     net::connector::set_connect_hook(Box::new(|host, port| {
-        Box::pin(sovereign_browser_shell::netd::connect(host, port))
+        Box::pin(sovereign_browser_shell::net_angel::connect(host, port))
     }));
 }
 
-fn servo_engine(a: &Args, waker: &app::Waker) -> ServoEngine {
+fn servo_host(a: &Args, waker: &app::Waker) -> ServoHost {
     let mut prefs = Preferences::default();
-    // No proxies, no platform certificate store (Popcorn has none): the
+    // No proxies, no platform certificate store (Aetherion has none): the
     // Mozilla roots built in, plus --ca.
     prefs.network_http_proxy_uri = String::new();
     prefs.network_https_proxy_uri = String::new();
     prefs.network_use_webpki_roots = true;
-    // WebAssembly needs fault handlers Popcorn does not run yet
-    // (Zero19-85/Popcorn#19): a trap would kill the browser.
+    // WebAssembly needs fault handlers Aetherion does not run yet
+    // (Zero19-85/Aetherion#19): a trap would kill the browser.
     prefs.js_wasm_enabled = false;
     let opts = Opts { certificate_path: a.ca.clone(), host_file: a.hosts.clone().map(Into::into), ..Opts::default() };
     let servo = ServoBuilder::default()
@@ -129,7 +131,7 @@ fn servo_engine(a: &Args, waker: &app::Waker) -> ServoEngine {
     if std::env::var_os("SOVEREIGN_BROWSER_DEBUG").is_some() {
         servo.setup_logging();
     }
-    ServoEngine::new(servo)
+    ServoHost::new(servo)
 }
 
 fn run(a: Args) -> Result<(), String> {
@@ -137,17 +139,17 @@ fn run(a: Args) -> Result<(), String> {
     let addresses = if a.addresses.is_empty() { vec![address::START.to_string()] } else { a.addresses.clone() };
     let start = addresses[0].clone();
     let (waker, source): (app::Waker, WakeSource) = app::wake_pair()?;
-    let mut engine: Box<dyn WebEngine> = if a.engine_test {
-        Box::new(TestEngine::new())
+    let host: Box<dyn EngineHost> = if a.engine_test {
+        Box::new(TestHost)
     } else {
         install_tls()?;
-        install_netd();
-        Box::new(servo_engine(&a, &waker))
+        install_net_angel();
+        Box::new(servo_host(&a, &waker))
     };
     if a.headless {
         let out = a.out.as_deref().unwrap_or_default();
         let shot = app::run_headless(
-            engine.as_mut(),
+            host,
             Some(&source),
             &addresses,
             &share,
@@ -169,8 +171,17 @@ fn run(a: Args) -> Result<(), String> {
         );
         return Ok(());
     }
-    log!("engine {}, start {start}", engine.name());
-    app::run_desktop(engine.as_mut(), &source, &start, &share)
+    log!("engine {}, start {start}", host.name());
+    // The assistant's bridge (app.ai.browser.*): without it the browser
+    // still works.
+    let bridge = match app::Bridge::serve() {
+        Ok(b) => Some(b),
+        Err(e) => {
+            log!("not serving the assistant: {e}");
+            None
+        }
+    };
+    app::run_desktop(host, &source, &start, &share, bridge)
 }
 
 fn main() -> ExitCode {

@@ -24,6 +24,17 @@ tools/build.sh
 
 The default release profile is kept on purpose: no `panic=abort`, nothing stripped from SpiderMonkey (ICU/`Intl` stays).
 
+### Against a local Sovereign OS checkout
+
+The workspace pins its Sovereign OS crates to a commit. Before that commit is pushed, a development build can use a local checkout instead:
+
+```sh
+SOVEREIGN_OS_DIR=/path/to/sovereign-os UNLOCKED=1 sh -c 'IFS="
+"; tools/build.sh $(sh tools/local-os.sh)'
+```
+
+`tools/local-os.sh` turns `SOVEREIGN_OS_DIR` into cargo `--config` patches. `tools/release.sh` honours the same variable and marks the MANIFEST and SBOM "development build, not reproducible". A published release is always built from the pinned commit.
+
 ## Release
 
 ```sh
@@ -48,8 +59,8 @@ gh release create <tag> dist/<tag>/* --repo Zero19-85/sovereign-browser
 ## Running it on the host
 
 ```sh
-SOVEREIGN_BROWSER_SHARE=<dir with pages/ and fonts/> SOVEREIGN_NET_SOCKET=<netd socket> \
+SOVEREIGN_BROWSER_SHARE=<dir with pages/ and fonts/> SOVEREIGN_NET_SOCKET=<net angel socket> \
   sovereign-browser --headless --out page.ppm --screen 1280x800 sovereign:start
 ```
 
-Without a netd on `SOVEREIGN_NET_SOCKET` (default `sovereign/net-1`), every network load fails with an error page. Nothing reaches the network any other way. For a netd stand-in that uses the host's TCP, see `shell/examples/netd-host.rs`.
+Without a net angel on `SOVEREIGN_NET_SOCKET` (default `sovereign/net-1`), every network load fails with an error page. Nothing reaches the network any other way. For a net angel stand-in that uses the host's TCP, see `shell/examples/net-angel-host.rs`.

@@ -1,12 +1,12 @@
-//! TCP for the engine, through `sovereign-netd`.
+//! TCP for the engine, through `gabriel-net-angel`.
 //!
-//! Popcorn has no `AF_INET` sockets: `sovereign-netd` owns the network and
+//! Aetherion has no `AF_INET` sockets: `gabriel-net-angel` owns the network and
 //! programs ask it for TCP connections over its private `AF_UNIX` socket
 //! (`sovereign_net::proto`). [`connect`] is that request for an async
 //! engine (Servo's network stack runs on tokio): it sends `Connect`, reads
 //! the one reply, and returns the socket, which from then on carries the
 //! TCP byte stream. TLS runs on top of it in the browser's own process, so
-//! netd sees only ciphertext. netd resolves the name itself (its DNS goes
+//! the net angel sees only ciphertext. The net angel resolves the name itself (its DNS goes
 //! through the telemetry sinkhole and the deny list).
 
 use std::io;
@@ -17,24 +17,24 @@ use sovereign_net::proto::{Reply, Request, SOCKET};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 
-/// The environment variable that names another netd socket (host tests).
+/// The environment variable that names another net angel socket (host tests).
 pub const SOCKET_ENV: &str = "SOVEREIGN_NET_SOCKET";
-/// The longest reply netd sends before the stream (a frame is at most
+/// The longest reply the net angel sends before the stream (a frame is at most
 /// 1024 bytes after its 3-byte header).
 const MAX_REPLY: usize = 1027;
 
-/// The abstract socket name of netd.
+/// The abstract socket name of the net angel.
 pub fn socket_name() -> String {
     std::env::var(SOCKET_ENV).ok().filter(|s| !s.is_empty()).unwrap_or_else(|| SOCKET.to_string())
 }
 
 /// A TCP connection to `host` (a name or dotted IPv4) on `port`, through
-/// netd at the abstract socket `socket`.
+/// the net angel at the abstract socket `socket`.
 pub async fn connect_at(socket: &str, host: &str, port: u16) -> io::Result<UnixStream> {
     let addr = SocketAddr::from_abstract_name(socket.as_bytes())?;
     // Connecting to a listening AF_UNIX socket does not block.
     let std_stream = std::os::unix::net::UnixStream::connect_addr(&addr)
-        .map_err(|e| io::Error::new(e.kind(), format!("sovereign-netd (@{socket}): {e}")))?;
+        .map_err(|e| io::Error::new(e.kind(), format!("gabriel-net-angel (@{socket}): {e}")))?;
     std_stream.set_nonblocking(true)?;
     let mut s = UnixStream::from_std(std_stream)?;
     s.write_all(&Request::Connect { host: host.into(), port }.encode()).await?;
@@ -50,15 +50,15 @@ pub async fn connect_at(socket: &str, host: &str, port: u16) -> io::Result<UnixS
                 ));
             }
             Ok(Some((other, _))) => {
-                return Err(io::Error::new(io::ErrorKind::InvalidData, format!("netd answered {other:?}")));
+                return Err(io::Error::new(io::ErrorKind::InvalidData, format!("the net angel answered {other:?}")));
             }
             Ok(None) if buf.len() < MAX_REPLY => {}
-            Ok(None) => return Err(io::Error::new(io::ErrorKind::InvalidData, "netd's reply is too long")),
-            Err(e) => return Err(io::Error::new(io::ErrorKind::InvalidData, format!("netd's reply: {e}"))),
+            Ok(None) => return Err(io::Error::new(io::ErrorKind::InvalidData, "the net angel's reply is too long")),
+            Err(e) => return Err(io::Error::new(io::ErrorKind::InvalidData, format!("the net angel's reply: {e}"))),
         }
         let b = s.read_u8().await.map_err(|e| {
             if e.kind() == io::ErrorKind::UnexpectedEof {
-                io::Error::new(io::ErrorKind::ConnectionAborted, "netd closed the connection before replying")
+                io::Error::new(io::ErrorKind::ConnectionAborted, "the net angel closed the connection before replying")
             } else {
                 e
             }
@@ -67,15 +67,15 @@ pub async fn connect_at(socket: &str, host: &str, port: u16) -> io::Result<UnixS
     }
 }
 
-/// A TCP connection to `host` on `port` through netd ([`socket_name`]).
+/// A TCP connection to `host` on `port` through the net angel ([`socket_name`]).
 pub async fn connect(host: String, port: u16) -> io::Result<UnixStream> {
     connect_at(&socket_name(), &host, port).await
 }
 
-/// A stand-in for netd on a development host: it answers `Connect` with a
+/// A stand-in for the net angel on a development host: it answers `Connect` with a
 /// real TCP connection of the host (std) and then pumps bytes both ways.
 /// For trying the browser on a Linux host and for tests; never on
-/// Sovereign OS, where netd is the network.
+/// Sovereign OS, where the net angel is the network.
 pub mod host {
     use std::io::{Read, Write};
     use std::net::{Ipv4Addr, SocketAddr as Inet, TcpStream, ToSocketAddrs};
@@ -162,7 +162,7 @@ mod tests {
     use std::io::{Read, Write};
 
     #[tokio::test]
-    async fn connects_through_a_netd() {
+    async fn connects_through_a_net_angel() {
         let echo = std::net::TcpListener::bind("127.0.0.1:0").expect("listen");
         let port = echo.local_addr().expect("addr").port();
         std::thread::spawn(move || {
@@ -171,8 +171,8 @@ mod tests {
             c.read_exact(&mut b).expect("read");
             c.write_all(&b).expect("write");
         });
-        let name = format!("sovereign-browser-test/netd-{}", std::process::id());
-        host::spawn(&name).expect("netd stand-in");
+        let name = format!("sovereign-browser-test/net-angel-{}", std::process::id());
+        host::spawn(&name).expect("net angel stand-in");
         let mut s = connect_at(&name, "127.0.0.1", port).await.expect("connect");
         s.write_all(b"hello").await.expect("send");
         let mut b = [0u8; 5];
@@ -180,7 +180,7 @@ mod tests {
         assert_eq!(&b, b"hello");
         let e = connect_at(&name, "127.0.0.1", 1).await.expect_err("refused");
         assert_eq!(e.kind(), io::ErrorKind::ConnectionRefused);
-        let e = connect_at("sovereign-browser-test/nobody", "x", 1).await.expect_err("no netd");
-        assert!(e.to_string().contains("sovereign-netd"), "{e}");
+        let e = connect_at("sovereign-browser-test/nobody", "x", 1).await.expect_err("no net angel");
+        assert!(e.to_string().contains("gabriel-net-angel"), "{e}");
     }
 }

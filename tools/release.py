@@ -9,7 +9,7 @@
 OUT_DIR gets the release assets, each a plain file:
 
 * sovereign-browser   the static binary
-* DejaVu*.ttf         the fonts, start.html/test.html the browser's pages
+* DejaVu*.ttf         the fonts, start.html, test.html, signin.html: the browser's pages
 * LICENSES.txt        every component's licence text, with a list of them
 * sbom.spdx.json      SPDX 2.3: every Rust package compiled in (from
                       `cargo tree`), every C/C++ component, every file
@@ -36,7 +36,7 @@ FONTS = [
     "DejaVuSerif.ttf", "DejaVuSerif-Bold.ttf", "DejaVuSerif-Italic.ttf", "DejaVuSerif-BoldItalic.ttf",
     "DejaVuSansMono.ttf", "DejaVuSansMono-Bold.ttf", "DejaVuSansMono-Oblique.ttf", "DejaVuSansMono-BoldOblique.ttf",
 ]
-PAGES = ["start.html", "test.html"]
+PAGES = ["start.html", "test.html", "signin.html"]
 
 # C/C++ inside crates that declare `links` (or build native code): what it
 # is and its licence. A new native crate stops the release until it is
@@ -95,16 +95,25 @@ def source_hash():
     return h.hexdigest()
 
 
+def local_os():
+    """cargo arguments for a development build against a local Sovereign OS
+    checkout (SOVEREIGN_OS_DIR, tools/local-os.sh), or none."""
+    out = subprocess.run(["sh", os.path.join(HERE, "tools", "local-os.sh")], check=True,
+                         capture_output=True, text=True).stdout
+    return [line for line in out.splitlines() if line]
+
+
 def packages(servo):
     """The packages compiled into the binary: (name, version, source, licence, manifest dir, links)."""
     tree = run(["cargo", "tree", "-p", "sovereign-browser", "--target", TARGET, "-e", "normal",
-                "--prefix", "none", "--format", "{p}"], servo)
+                "--prefix", "none", "--format", "{p}"] + local_os(), servo)
     wanted = set()
     for line in tree.splitlines():
         parts = line.split()
         if len(parts) >= 2 and parts[1].startswith("v"):
             wanted.add((parts[0], parts[1][1:]))
-    meta = json.loads(run(["cargo", "metadata", "--format-version", "1", "--filter-platform", TARGET], servo))
+    meta = json.loads(run(["cargo", "metadata", "--format-version", "1", "--filter-platform", TARGET] + local_os(),
+                          servo))
     out = []
     for p in meta["packages"]:
         if (p["name"], p["version"]) in wanted:
@@ -216,6 +225,10 @@ def main():
     assets.append((f"{SHARE}/LICENSES.txt", "LICENSES.txt"))
 
     src = source_hash()
+    # A development build links a local Sovereign OS checkout: said so in
+    # the SBOM and the MANIFEST (it cannot be rebuilt from them).
+    dev = os.environ.get("SOVEREIGN_OS_DIR")
+    dev_note = ", sovereign-os local checkout (development build, not reproducible)" if dev else ""
     sbom_pkgs = [{
         "SPDXID": "SPDXRef-sovereign-browser",
         "name": "sovereign-browser",
@@ -227,7 +240,7 @@ def main():
         "filesAnalyzed": False,
         "checksums": [{"algorithm": "SHA256", "checksumValue": sha256(binary)}],
         "comment": f"static {TARGET} binary; sources: sovereign-browser tree sha256 {src}, "
-                   f"servo {pins['SERVO_COMMIT']}, mozjs_sys {pins['MOZJS_SYS_VERSION']}",
+                   f"servo {pins['SERVO_COMMIT']}, mozjs_sys {pins['MOZJS_SYS_VERSION']}{dev_note}",
     }]
     rels = [{"spdxElementId": "SPDXRef-DOCUMENT", "relationshipType": "DESCRIBES",
              "relatedSpdxElement": "SPDXRef-sovereign-browser"}]
@@ -270,7 +283,7 @@ def main():
     manifest = [
         f"# Sovereign Browser {version} for {TARGET}",
         f"# sources: sovereign-browser tree {src}, servo {pins['SERVO_COMMIT']}, "
-        f"mozjs_sys {pins['MOZJS_SYS_VERSION']}, dejavu {pins['DEJAVU_VERSION']}, zig {zig}",
+        f"mozjs_sys {pins['MOZJS_SYS_VERSION']}, dejavu {pins['DEJAVU_VERSION']}, zig {zig}{dev_note}",
         "# sha256  size  path (the asset is the path's last component)",
     ]
     for path, name in assets:

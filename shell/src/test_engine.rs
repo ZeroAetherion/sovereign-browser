@@ -5,14 +5,15 @@
 //! always give the same pixels on any machine. It still behaves like an
 //! engine to the shell: loading takes one pump (`Loading(true)`, then the
 //! URL, title, history, `Loading(false)` and a frame), input changes the
-//! page (typed text, click marks, wheel scrolling, the hovered box), and
-//! history works.
+//! page (typed text, click marks, wheel scrolling, the hovered box),
+//! history works, and [`WebEngine::extract`] answers with the page's text.
+//! [`TestHost`] makes one per tab.
 
 use sovereign_gfx::color::{Color, rgb};
 use sovereign_gfx::{Font, Image, Rect};
 use sovereign_wire::mods;
 
-use crate::engine::{Button, Input, Notice, WebEngine};
+use crate::engine::{Button, EngineHost, Input, Notice, Page, WebEngine};
 
 /// Page background.
 const PAGE: Color = rgb(0xf6, 0xf7, 0xfb);
@@ -37,6 +38,20 @@ const MAX_MARKS: usize = 16;
 const SCROLL_STEP: i32 = 48;
 /// Backspace.
 const BACKSPACE: u16 = 14;
+
+/// Makes [`TestEngine`]s.
+#[derive(Debug, Default)]
+pub struct TestHost;
+
+impl EngineHost for TestHost {
+    fn name(&self) -> &'static str {
+        "test"
+    }
+
+    fn create(&mut self) -> Box<dyn WebEngine> {
+        Box::new(TestEngine::new())
+    }
+}
 
 /// The test engine.
 #[derive(Debug)]
@@ -213,6 +228,22 @@ impl WebEngine for TestEngine {
             self.focused = focused;
             self.dirty = true;
         }
+    }
+
+    fn extract(&mut self) {
+        let n = match self.url().map(str::to_string) {
+            Some(url) if self.pending.is_none() => {
+                let boxes: Vec<String> = (1..=6).map(|i| format!("box {i}")).collect();
+                Notice::Extract(Ok(Page {
+                    title: Self::title_of(&url),
+                    text: format!("{}\n{}\ntyped: {}", Self::title_of(&url), boxes.join(" "), self.typed),
+                    links: vec![("next".into(), format!("{url}#next"))],
+                    url,
+                }))
+            }
+            _ => Notice::Extract(Err("no page".into())),
+        };
+        self.notices.push(n);
     }
 
     fn input(&mut self, input: Input) {

@@ -1,28 +1,33 @@
 //! The browser's two ways to run an engine.
 //!
 //! * [`run_desktop`]: a window on the Sovereign OS desktop. One `epoll`
-//!   loop watches the compositor's socket and a wake-up socket pair that
-//!   the engine's threads write to ([`Waker`]); every turn pumps the
-//!   engine on this thread and commits what changed.
+//!   loop watches the compositor's socket, a wake-up socket pair that the
+//!   engines' threads write to ([`Waker`]) and `/dev/aetherion-bus`, where
+//!   the browser serves the assistant's `app.ai.browser.*` intents
+//!   ([`Bridge`]); every turn pumps the engines on this thread, answers
+//!   what it can and commits what changed.
 //! * [`run_headless`]: no compositor. The same [`Browser`] window is fed a
-//!   screen size and answered at once, until the page has been shown and
-//!   stayed unchanged for a moment; the window image is the result. The
-//!   smoke test renders its reference frames this way on the build host,
-//!   with the same pinned binary the image ships.
+//!   screen size and answered at once, following a script of addresses,
+//!   until every pane's page has been shown and stayed unchanged for a
+//!   moment; the window image is the result. The smoke test renders its
+//!   reference frames this way on the build host, with the same pinned
+//!   binary the image ships.
 
 use std::io::Write;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
+use sovereign_bridge as bridge;
 use sovereign_client::Connection;
 use sovereign_gfx::Image;
+use sovereign_sdk::bus::{self, Bus, bool_field, str_field, u64_field};
 use sovereign_sdk::poll::Poller;
 use sovereign_sdk::unix::Stream;
 use sovereign_wire::{Event, Request, VERSION};
 
-use crate::browser::{Browser, WINDOW};
-use crate::engine::WebEngine;
+use crate::browser::{Browser, Call, WINDOW};
+use crate::engine::EngineHost;
 
 macro_rules! log {
     ($($t:tt)*) => {{
@@ -67,6 +72,76 @@ impl WakeSource {
 
 const COMPOSITOR: u64 = 0;
 const WAKE: u64 = 1;
+const BUS: u64 = 2;
+
+/// The `app.ai.browser.*` intents on `/dev/aetherion-bus`, served for
+/// Sovereign AI alone: a caller whose `/proc/PID/exe` is not
+/// [`bridge::CALLER`] is refused with `-EPERM`.
+pub struct Bridge {
+    bus: Bus,
+    caller_ok: fn(u32) -> bool,
+}
+
+impl std::fmt::Debug for Bridge {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Bridge").finish_non_exhaustive()
+    }
+}
+
+/// Whether process `pid` runs [`bridge::CALLER`].
+pub fn is_assistant(pid: u32) -> bool {
+    std::fs::read_link(format!("/proc/{pid}/exe")).is_ok_and(|p| p.as_os_str() == bridge::CALLER)
+}
+
+impl Bridge {
+    /// Open the bus and register the intents (`PUBLIC`: the caller is
+    /// checked by its program instead, as the kernel grants by pid only).
+    pub fn serve() -> Result<Self, String> {
+        let bus = Bus::open().map_err(|e| format!("{}: {e}", bus::PATH))?;
+        for name in bridge::ALL {
+            let specs = bridge::specs(name).ok_or("no specs")?;
+            bus.register(name, bridge::VERSION, true, specs).map_err(|e| format!("register {name}: {e}"))?;
+        }
+        Ok(Self { bus, caller_ok: is_assistant })
+    }
+
+    /// Take the calls queued on the bus into `b`.
+    fn read(&mut self, b: &mut Browser) -> Result<(), String> {
+        while let Some(ev) = self.bus.recv().map_err(|e| format!("bus: {e}"))? {
+            let bus::Event::Delivery { token, pid, name, fields } = ev else { continue };
+            if !(self.caller_ok)(pid) {
+                log!("refused {name} from pid {pid}: not {}", bridge::CALLER);
+                self.answer(token, -bridge::EPERM, b"the browser answers only Sovereign AI".to_vec());
+                continue;
+            }
+            let call = match name.as_str() {
+                bridge::STATUS => Call::Status,
+                bridge::READ => Call::Read {
+                    tab: u64_field(&fields, 0).unwrap_or(0),
+                    offset: u64_field(&fields, 1).unwrap_or(0),
+                    fresh: bool_field(&fields, 2).unwrap_or(false),
+                },
+                bridge::OPEN => Call::Open {
+                    url: str_field(&fields, 0).unwrap_or("").to_string(),
+                    new_tab: bool_field(&fields, 1).unwrap_or(false),
+                },
+                bridge::REDIRECT => Call::Redirect { state: str_field(&fields, 0).unwrap_or("").to_string() },
+                _ => {
+                    self.answer(token, -bridge::EINVAL, Vec::new());
+                    continue;
+                }
+            };
+            b.call(token, call);
+        }
+        Ok(())
+    }
+
+    fn answer(&self, token: u64, result: i64, data: Vec<u8>) {
+        if let Err(e) = self.bus.answer(token, result, data) {
+            log!("bus answer: {e}");
+        }
+    }
+}
 /// How often a busy engine (loading, animating) is pumped without a
 /// wake-up.
 const BUSY_TICK: Duration = Duration::from_millis(16);
@@ -78,18 +153,31 @@ fn flush(conn: &mut Connection, b: &mut Browser) -> Result<(), String> {
     conn.send(reqs, |id| b.image(id))
 }
 
-/// Run `engine` in a desktop window that opens `start`, until the window
-/// closes or the compositor goes away.
-pub fn run_desktop(engine: &mut dyn WebEngine, wake: &WakeSource, start: &str, share: &str) -> Result<(), String> {
+/// Run a desktop window that opens `start`, with engines from `host`,
+/// until the window closes or the compositor goes away. `bridge`: serve
+/// the assistant's intents.
+pub fn run_desktop(
+    host: Box<dyn EngineHost>,
+    wake: &WakeSource,
+    start: &str,
+    share: &str,
+    mut bridge: Option<Bridge>,
+) -> Result<(), String> {
     let mut conn = Connection::connect(Duration::from_secs(5))?;
-    let mut b = Browser::new(start, share);
+    let mut b = Browser::new(start, share, host);
     flush(&mut conn, &mut b)?;
     let mut poller = Poller::new().map_err(|e| format!("epoll: {e}"))?;
     conn.watch(&poller, COMPOSITOR)?;
     poller.add(&wake.0, WAKE).map_err(|e| format!("epoll: {e}"))?;
+    if let Some(br) = &bridge {
+        poller.add(&br.bus, BUS).map_err(|e| format!("epoll: {e}"))?;
+        log!("serving {} for {}", bridge::ALL.join(", "), bridge::CALLER);
+    }
+    let started = Instant::now();
     loop {
-        let tick = if engine.busy() { BUSY_TICK } else { IDLE_TICK };
+        let tick = if b.busy() { BUSY_TICK } else { IDLE_TICK };
         let ready = poller.wait(Some(tick)).map_err(|e| format!("epoll: {e}"))?;
+        b.tick(u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX));
         if ready.contains(&WAKE) {
             wake.drain();
         }
@@ -99,7 +187,7 @@ pub fn run_desktop(engine: &mut dyn WebEngine, wake: &WakeSource, start: &str, s
                 return Ok(());
             };
             for ev in events {
-                b.handle(ev, engine)?;
+                b.handle(ev)?;
             }
             if b.closed() {
                 for line in b.take_log() {
@@ -109,7 +197,20 @@ pub fn run_desktop(engine: &mut dyn WebEngine, wake: &WakeSource, start: &str, s
                 return Ok(());
             }
         }
-        b.pump(engine);
+        if ready.contains(&BUS)
+            && let Some(br) = bridge.as_mut()
+            && let Err(e) = br.read(&mut b)
+        {
+            log!("{e}; no longer serving the assistant");
+            let _ = poller.remove(&br.bus);
+            bridge = None;
+        }
+        b.pump();
+        if let Some(br) = &bridge {
+            for a in b.take_answers() {
+                br.answer(a.token, a.result, a.data);
+            }
+        }
         for line in b.take_log() {
             log!("{line}");
         }
@@ -128,45 +229,79 @@ pub struct Shot {
     pub log: Vec<String>,
 }
 
-/// Render `addresses` in a window as the desktop on a `screen` would open
-/// it, without a compositor: the first opens the window, each next one is
-/// typed into the address bar once the one before has been shown; the
-/// result is the window when the last page has been shown and no new frame
-/// came for `quiet` (at most `timeout` in all).
+/// One step of a headless script.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// Type an address into the focused tab's address bar.
+    Go(String),
+    /// Open an address in a new tab (`+ADDRESS`).
+    NewTab(String),
+    /// Show this many panes (`@panes=N`).
+    Panes(usize),
+}
+
+impl Step {
+    /// `+ADDRESS`, `@panes=N` or an address.
+    pub fn parse(s: &str) -> Result<Self, String> {
+        if let Some(a) = s.strip_prefix('+') {
+            return Ok(Self::NewTab(a.to_string()));
+        }
+        if let Some(n) = s.strip_prefix("@panes=") {
+            return n
+                .parse()
+                .ok()
+                .filter(|n| (1..=crate::browser::MAX_PANES).contains(n))
+                .map(Self::Panes)
+                .ok_or(format!("{s}: 1 to {} panes", crate::browser::MAX_PANES));
+        }
+        if s.starts_with('@') {
+            return Err(format!("unknown step {s}"));
+        }
+        Ok(Self::Go(s.to_string()))
+    }
+}
+
+/// Render a script in a window as the desktop on a `screen` would open
+/// it, without a compositor: the first address opens the window, each next
+/// step ([`Step::parse`]: an address typed into the address bar, `+ADDRESS`
+/// in a new tab, `@panes=N`) runs once every pane's page has been shown;
+/// the result is the window when the last step's pages have been shown and
+/// no new frame came for `quiet` (at most `timeout` in all).
 pub fn run_headless(
-    engine: &mut dyn WebEngine,
+    host: Box<dyn EngineHost>,
     wake: Option<&WakeSource>,
-    addresses: &[String],
+    script: &[String],
     share: &str,
     screen: (u32, u32),
     quiet: Duration,
     timeout: Duration,
 ) -> Result<Shot, String> {
-    let (start, then) = addresses.split_first().ok_or("no address")?;
-    let mut then = then.iter();
-    let mut b = Browser::new(start, share);
+    let (start, then) = script.split_first().ok_or("no address")?;
+    let steps = then.iter().map(|s| Step::parse(s)).collect::<Result<Vec<_>, _>>()?;
+    let mut steps = steps.into_iter();
+    let mut b = Browser::new(start, share, host);
     let mut log = Vec::new();
-    let deadline = Instant::now() + timeout;
+    let started = Instant::now();
+    let deadline = started + timeout;
     b.take_requests();
-    b.handle(Event::Welcome { version: VERSION, width: screen.0, height: screen.1 }, engine)?;
-    b.handle(Event::Focus { id: WINDOW, focused: true }, engine)?;
-    let mut shown = false;
+    b.handle(Event::Welcome { version: VERSION, width: screen.0, height: screen.1 })?;
+    b.handle(Event::Focus { id: WINDOW, focused: true })?;
     let mut last_change = Instant::now();
     let mut title = String::new();
     loop {
-        b.pump(engine);
+        b.tick(u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX));
+        b.pump();
         for r in b.take_requests() {
             match r {
                 Request::Commit { serial, .. } => {
                     last_change = Instant::now();
-                    b.handle(Event::Done { id: WINDOW, serial }, engine)?;
+                    b.handle(Event::Done { id: WINDOW, serial })?;
                 }
                 Request::SetTitle { title: t, .. } => title = t,
                 _ => {}
             }
         }
         for line in b.take_log() {
-            shown |= line.starts_with("shown ");
             if line.starts_with("failed: ") {
                 log.push(line);
                 return Err(log.join("\n"));
@@ -174,23 +309,24 @@ pub fn run_headless(
             log.push(line);
         }
         let now = Instant::now();
-        if shown && now.duration_since(last_change) >= quiet {
-            match then.next() {
-                Some(next) => {
-                    b.go(next, engine);
-                    shown = false;
-                    continue;
+        if b.settled() && now.duration_since(last_change) >= quiet {
+            match steps.next() {
+                Some(Step::Go(a)) => b.go(&a),
+                Some(Step::NewTab(a)) => {
+                    b.new_tab(&a).ok_or("too many tabs")?;
                 }
+                Some(Step::Panes(n)) => b.set_panes(n),
                 None => break,
             }
+            continue;
         }
         if now > deadline {
-            return Err(format!("timed out after {timeout:?} (shown: {shown}); log:\n{}", log.join("\n")));
+            return Err(format!("timed out after {timeout:?}; log:\n{}", log.join("\n")));
         }
         if let Some(w) = wake {
             w.drain();
         }
-        std::thread::sleep(Duration::from_millis(if engine.busy() { 2 } else { 10 }));
+        std::thread::sleep(Duration::from_millis(if b.busy() { 2 } else { 10 }));
     }
     let image = b.image(WINDOW).ok_or("no window")?.clone();
     Ok(Shot { image, title, log })
@@ -214,28 +350,37 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_engine::TestEngine;
+    use crate::test_engine::TestHost;
+
+    fn render(script: &[&str]) -> Result<Shot, String> {
+        let s: Vec<String> = script.iter().map(|s| s.to_string()).collect();
+        run_headless(Box::new(TestHost), None, &s, "/x", (1280, 800), Duration::ZERO, Duration::from_secs(5))
+    }
 
     #[test]
     fn headless_is_deterministic() {
-        let shot = || {
-            let mut e = TestEngine::new();
-            let a = ["sovereign:start".to_string()];
-            run_headless(&mut e, None, &a, "/x", (1280, 800), Duration::ZERO, Duration::from_secs(5)).expect("shot")
-        };
+        let shot = || render(&["sovereign:start"]).expect("shot");
         let (a, b) = (shot(), shot());
         assert_eq!(a.image.pixels(), b.image.pixels());
         assert_eq!((a.image.width(), a.image.height()), (1024, 640));
         assert_eq!(a.title, "Test page: start.html - Sovereign Browser");
         assert!(a.log.iter().any(|l| l.starts_with("shown sovereign:start")), "{:?}", a.log);
         // A second address is typed after the first was shown: history.
-        let mut e = TestEngine::new();
-        let two = ["sovereign:start".to_string(), "sovereign:next".to_string()];
-        let c =
-            run_headless(&mut e, None, &two, "/x", (1280, 800), Duration::ZERO, Duration::from_secs(5)).expect("two");
+        let c = render(&["sovereign:start", "sovereign:next"]).expect("two");
         assert_eq!(c.title, "Test page: next.html - Sovereign Browser");
         assert!(c.log.iter().any(|l| l.starts_with("shown sovereign:next")), "{:?}", c.log);
         assert_ne!(c.image.pixels(), a.image.pixels());
+        // A new tab and two panes.
+        let d = render(&["sovereign:start", "+sovereign:next", "@panes=2"]).expect("tabs");
+        assert!(d.log.iter().any(|l| l == "panes 2"), "{:?}", d.log);
+        assert_ne!(d.image.pixels(), c.image.pixels());
+        assert_eq!(
+            d.image.pixels(),
+            render(&["sovereign:start", "+sovereign:next", "@panes=2"]).expect("again").image.pixels()
+        );
+        assert!(render(&["sovereign:start", "@panes=4"]).is_err());
+        assert_eq!(Step::parse("@panes=3"), Ok(Step::Panes(3)));
+        assert!(Step::parse("@nope").is_err());
         let p = ppm(&a.image);
         assert!(p.starts_with(b"P6\n1024 640\n255\n"));
         assert_eq!(sha256_hex(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");

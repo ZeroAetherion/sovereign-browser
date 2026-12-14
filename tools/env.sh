@@ -7,9 +7,9 @@ export LIBCLANG_PATH="$T/llvm/lib"
 export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-12}
 # zlib 1.4 headers for the bundled FreeType/libpng.
 export CFLAGS="-I$T/zlib-1.4"
-# Popcorn: no fontconfig (a fixed fonts directory and Servo's ohos_mock
+# Aetherion: no fontconfig (a fixed fonts directory and Servo's ohos_mock
 # font list; SOVEREIGN_BROWSER_FONTS overrides it at run time), and mio's
-# pipe waker (no eventfd on Popcorn: Zero19-85/Popcorn#18).
+# pipe waker (no eventfd on Aetherion: Zero19-85/Aetherion#18).
 export OHOS_SDK_FONTS_DIR="$SHARE/fonts"
 export RUSTFLAGS="--cfg ohos_mock --cfg mio_unsupported_force_waker_pipe -C target-feature=+crt-static"
 # Private git dependencies (Zero19-85/Sovereign-OS) through git's own

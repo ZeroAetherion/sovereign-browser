@@ -2,21 +2,31 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
-//! Servo as a [`WebEngine`]: one `WebView` rendered by SWGL into memory,
-//! driven on the shell's thread.
+//! Servo as the browser's engines: one [`Servo`] ([`ServoHost`]) and a
+//! `WebView` per awake tab ([`ServoEngine`]), each rendered by SWGL into
+//! its own memory, all driven on the shell's thread.
+//!
+//! Every request a page makes passes [`WebViewDelegate::load_web_resource`]
+//! first: the browser's filter cancels ads and trackers
+//! ([`sovereign_browser_shell::filter`]), and a sign-in redirect to a
+//! loopback address is cancelled and handed to the shell
+//! ([`Notice::Captured`]), which keeps it for Sovereign AI.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use dpi::PhysicalSize;
 use paint_api::rendering_context::RenderingContext;
 use servo::{
-    ConsoleLogLevel, EventLoopWaker, InputEvent, KeyboardEvent, LoadStatus, MouseButton, MouseButtonAction,
-    MouseButtonEvent, MouseLeftViewportEvent, MouseMoveEvent, Servo, WebView, WebViewBuilder, WebViewDelegate,
-    WheelDelta, WheelEvent, WheelMode,
+    ConsoleLogLevel, EventLoopWaker, InputEvent, JSValue, KeyboardEvent, LoadStatus, MouseButton, MouseButtonAction,
+    MouseButtonEvent, MouseLeftViewportEvent, MouseMoveEvent, NavigationRequest, Servo, WebResourceLoad,
+    WebResourceResponse, WebView, WebViewBuilder, WebViewDelegate, WheelDelta, WheelEvent, WheelMode,
 };
 use sovereign_browser_shell::app::Waker;
-use sovereign_browser_shell::engine::{Button, Input, Notice, WebEngine};
+use sovereign_browser_shell::engine::{Button, EngineHost, Input, Notice, Page, WebEngine};
+use sovereign_browser_shell::filter;
+use sovereign_browser_shell::sovereign_bridge::{self as bridge, loopback_redirect};
 use sovereign_browser_shell::sovereign_gfx::Image;
 use url::Url;
 use webrender_api::units::DevicePoint;
@@ -41,17 +51,87 @@ impl EventLoopWaker for ServoWaker {
     }
 }
 
+/// The page's text and links, for the assistant (`WebEngine::extract`).
+const EXTRACT: &str = r#"(function () {
+  var b = document.body;
+  var text = b ? (b.innerText || b.textContent || "") : "";
+  var links = [];
+  var as = document.querySelectorAll("a[href]");
+  for (var i = 0; i < as.length && links.length < 100; i++) {
+    links.push([(as[i].innerText || as[i].textContent || "").trim().slice(0, 200), String(as[i].href)]);
+  }
+  return { title: String(document.title || ""), url: String(location.href), text: text.slice(0, 200000), links: links };
+})()"#;
+
 /// What the `WebView` reported since the last pump.
 #[derive(Default)]
 struct Delegate {
     notices: RefCell<Vec<Notice>>,
     frame: Cell<bool>,
     animating: Cell<bool>,
+    /// The page's address (third-party checks of the filter).
+    page: RefCell<Option<String>>,
+}
+
+fn string(v: Option<&JSValue>) -> String {
+    match v {
+        Some(JSValue::String(s)) => s.clone(),
+        _ => String::new(),
+    }
+}
+
+/// The extraction script's answer as a [`Page`].
+fn page(v: JSValue) -> Result<Page, String> {
+    let JSValue::Object(o) = v else { return Err("the page gave no text".into()) };
+    let o: &HashMap<String, JSValue> = &o;
+    let links = match o.get("links") {
+        Some(JSValue::Array(a)) => a
+            .iter()
+            .filter_map(|l| match l {
+                JSValue::Array(pair) => Some((string(pair.first()), string(pair.get(1)))),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    Ok(Page { title: string(o.get("title")), url: string(o.get("url")), text: string(o.get("text")), links })
 }
 
 impl WebViewDelegate for Delegate {
     fn notify_url_changed(&self, _webview: WebView, url: Url) {
+        *self.page.borrow_mut() = Some(url.to_string());
         self.notices.borrow_mut().push(Notice::Url(url.to_string()));
+    }
+
+    fn request_navigation(&self, _webview: WebView, request: NavigationRequest) {
+        if loopback_redirect(request.url.as_str()).is_some() {
+            self.notices.borrow_mut().push(Notice::Captured(request.url.to_string()));
+            request.deny();
+        } else {
+            request.allow();
+        }
+    }
+
+    fn load_web_resource(&self, _webview: WebView, load: WebResourceLoad) {
+        let url = load.request.url.as_str().to_string();
+        let main = load.request.is_for_main_frame;
+        if loopback_redirect(&url).is_some() {
+            // Never loaded: nothing listens there, and the code is the
+            // assistant's. A frame's own redirect is just cancelled.
+            if main {
+                self.notices.borrow_mut().push(Notice::Captured(url));
+            }
+            let response = WebResourceResponse::new(load.request.url.as_url().clone());
+            load.intercept(response).cancel();
+            return;
+        }
+        let page = if main { None } else { self.page.borrow().clone() };
+        if let Some((host, reason)) = filter::verdict(&url, page.as_deref()) {
+            self.notices.borrow_mut().push(Notice::Blocked { host, reason });
+            let response = WebResourceResponse::new(load.request.url.as_url().clone());
+            load.intercept(response).cancel();
+        }
+        // Anything else: dropping `load` lets it through.
     }
 
     fn notify_page_title_changed(&self, _webview: WebView, title: Option<String>) {
@@ -92,9 +172,35 @@ impl WebViewDelegate for Delegate {
     }
 }
 
-/// Servo with one `WebView`.
+/// One Servo for every tab.
+pub struct ServoHost {
+    servo: Rc<Servo>,
+}
+
+impl ServoHost {
+    /// A host around a built `servo`.
+    pub fn new(servo: Servo) -> Self {
+        Self { servo: Rc::new(servo) }
+    }
+}
+
+impl EngineHost for ServoHost {
+    fn name(&self) -> &'static str {
+        "servo"
+    }
+
+    fn create(&mut self) -> Box<dyn WebEngine> {
+        Box::new(ServoEngine::new(self.servo.clone()))
+    }
+
+    fn spin(&mut self) {
+        self.servo.spin_event_loop();
+    }
+}
+
+/// A tab: one `WebView`, with its own SWGL rendering context.
 pub struct ServoEngine {
-    servo: Servo,
+    servo: Rc<Servo>,
     ctx: Rc<SwglRenderingContext>,
     delegate: Rc<Delegate>,
     webview: Option<WebView>,
@@ -103,13 +209,14 @@ pub struct ServoEngine {
     loading: bool,
     /// A load asked for before the first resize.
     pending: Option<Url>,
+    visible: bool,
     /// `SOVEREIGN_BROWSER_DEBUG` is set: print what Servo reports.
     debug: bool,
 }
 
 impl ServoEngine {
-    /// An engine around a built `servo`.
-    pub fn new(servo: Servo) -> Self {
+    /// A tab of `servo`, with no page yet.
+    pub fn new(servo: Rc<Servo>) -> Self {
         Self {
             servo,
             ctx: Rc::new(SwglRenderingContext::new(PhysicalSize::new(1, 1))),
@@ -119,6 +226,7 @@ impl ServoEngine {
             pointer: DevicePoint::new(0.0, 0.0),
             loading: false,
             pending: None,
+            visible: false,
             debug: std::env::var_os("SOVEREIGN_BROWSER_DEBUG").is_some(),
         }
     }
@@ -168,8 +276,11 @@ impl WebEngine for ServoEngine {
             None => {
                 let w =
                     WebViewBuilder::new(&self.servo, self.ctx.clone()).delegate(self.delegate.clone()).url(url).build();
-                w.show();
-                w.set_focused(true);
+                if self.visible {
+                    w.show();
+                } else {
+                    w.hide();
+                }
                 self.webview = Some(w);
             }
         }
@@ -197,6 +308,33 @@ impl WebEngine for ServoEngine {
         if let Some(w) = &self.webview {
             w.set_focused(focused);
         }
+    }
+
+    fn set_visible(&mut self, visible: bool) {
+        self.visible = visible;
+        if let Some(w) = &self.webview {
+            if visible {
+                w.show();
+            } else {
+                w.hide();
+            }
+        }
+    }
+
+    fn extract(&mut self) {
+        let Some(w) = &self.webview else {
+            self.delegate.notices.borrow_mut().push(Notice::Extract(Err("no page".into())));
+            return;
+        };
+        let delegate = self.delegate.clone();
+        w.evaluate_javascript(EXTRACT, move |r| {
+            let page = r.map_err(|e| format!("the page could not be read: {e:?}")).and_then(page);
+            let page = page.map(|mut p| {
+                p.text.truncate(floor(&p.text, bridge::MAX_PAGE_TEXT));
+                p
+            });
+            delegate.notices.borrow_mut().push(Notice::Extract(page));
+        });
     }
 
     fn input(&mut self, input: Input) {
@@ -241,7 +379,6 @@ impl WebEngine for ServoEngine {
     }
 
     fn pump(&mut self) -> Vec<Notice> {
-        self.servo.spin_event_loop();
         let mut out = std::mem::take(&mut *self.delegate.notices.borrow_mut());
         for n in &out {
             if let Notice::Loading(on) = n {
@@ -277,4 +414,13 @@ impl WebEngine for ServoEngine {
     fn busy(&self) -> bool {
         self.loading || self.pending.is_some() || self.delegate.animating.get()
     }
+}
+
+/// The largest character boundary of `s` at or below `max`.
+fn floor(s: &str, max: usize) -> usize {
+    let mut end = max.min(s.len());
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    end
 }
