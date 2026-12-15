@@ -6,5 +6,5 @@
 set -eu
 [ -n "${SOVEREIGN_OS_DIR:-}" ] || exit 0
 for c in sovereign-sdk sovereign-gfx sovereign-wire sovereign-client sovereign-net sovereign-bridge; do
-    printf -- '--config\npatch."https://github.com/Zero19-85/Sovereign-OS".%s.path="%s/crates/%s"\n' "$c" "$SOVEREIGN_OS_DIR" "$c"
+    printf -- '--config\npatch."https://github.com/ZeroAetherion/Sovereign-OS".%s.path="%s/crates/%s"\n' "$c" "$SOVEREIGN_OS_DIR" "$c"
 done

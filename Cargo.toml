@@ -10,19 +10,19 @@ exclude = ["port", "third_party"]
 version = "0.2.0"
 edition = "2024"
 authors = ["The Sovereign Browser Contributors"]
-repository = "https://github.com/Zero19-85/sovereign-browser"
+repository = "https://github.com/ZeroAetherion/sovereign-browser"
 license = "MPL-2.0"
 publish = false
 
 [workspace.dependencies]
-# Sovereign OS libraries, pinned to a commit of Zero19-85/Sovereign-OS
+# Sovereign OS libraries, pinned to a commit of ZeroAetherion/Sovereign-OS
 # (MIT OR Apache-2.0; sovereign-gfx also BSD-2-Clause for its Spleen fonts).
-sovereign-sdk = { git = "https://github.com/Zero19-85/Sovereign-OS", rev = "167d6ba3903407ce4ce211d8c46d5378909cd5d4" }
-sovereign-gfx = { git = "https://github.com/Zero19-85/Sovereign-OS", rev = "167d6ba3903407ce4ce211d8c46d5378909cd5d4" }
-sovereign-wire = { git = "https://github.com/Zero19-85/Sovereign-OS", rev = "167d6ba3903407ce4ce211d8c46d5378909cd5d4" }
-sovereign-client = { git = "https://github.com/Zero19-85/Sovereign-OS", rev = "167d6ba3903407ce4ce211d8c46d5378909cd5d4" }
-sovereign-net = { git = "https://github.com/Zero19-85/Sovereign-OS", rev = "167d6ba3903407ce4ce211d8c46d5378909cd5d4" }
-sovereign-bridge = { git = "https://github.com/Zero19-85/Sovereign-OS", rev = "167d6ba3903407ce4ce211d8c46d5378909cd5d4" }
+sovereign-sdk = { git = "https://github.com/ZeroAetherion/Sovereign-OS", rev = "2408c056497c31f19730ac693f70f6168745b6cb" }
+sovereign-gfx = { git = "https://github.com/ZeroAetherion/Sovereign-OS", rev = "2408c056497c31f19730ac693f70f6168745b6cb" }
+sovereign-wire = { git = "https://github.com/ZeroAetherion/Sovereign-OS", rev = "2408c056497c31f19730ac693f70f6168745b6cb" }
+sovereign-client = { git = "https://github.com/ZeroAetherion/Sovereign-OS", rev = "2408c056497c31f19730ac693f70f6168745b6cb" }
+sovereign-net = { git = "https://github.com/ZeroAetherion/Sovereign-OS", rev = "2408c056497c31f19730ac693f70f6168745b6cb" }
+sovereign-bridge = { git = "https://github.com/ZeroAetherion/Sovereign-OS", rev = "2408c056497c31f19730ac693f70f6168745b6cb" }
 tokio = { version = "1.54", default-features = false, features = ["net", "io-util", "rt", "time"] }
 sha2 = "0.10"
 

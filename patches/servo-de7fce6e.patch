@@ -1,8 +1,16 @@
 diff --git a/Cargo.lock b/Cargo.lock
-index bd6c84360..e17256e55 100644
+index bd6c84360..22c242eb3 100644
 --- a/Cargo.lock
 +++ b/Cargo.lock
-@@ -3300,6 +3300,24 @@ dependencies = [
+@@ -198,6 +198,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "3019c0b8d883a8a17df3129e417ef463c087807d245e8881a31d583dee1c0519"
+ dependencies = [
+  "cfg-if",
++ "getrandom 0.3.4",
+  "getrandom 0.4.1",
+  "once_cell",
+  "serde",
+@@ -3300,6 +3301,24 @@ dependencies = [
   "web-sys",
  ]
  
@@ -27,7 +35,7 @@ index bd6c84360..e17256e55 100644
  [[package]]
  name = "glslopt"
  version = "0.1.14"
-@@ -5087,6 +5105,15 @@ dependencies = [
+@@ -5087,6 +5106,15 @@ dependencies = [
   "pkg-config",
  ]
  
@@ -43,7 +51,7 @@ index bd6c84360..e17256e55 100644
  [[package]]
  name = "libz-sys"
  version = "1.1.33"
-@@ -5515,8 +5542,6 @@ dependencies = [
+@@ -5515,8 +5543,6 @@ dependencies = [
  [[package]]
  name = "mozjs_sys"
  version = "153.8.0-0"
@@ -52,7 +60,7 @@ index bd6c84360..e17256e55 100644
  dependencies = [
   "bindgen",
   "cc",
-@@ -5525,7 +5550,7 @@ dependencies = [
+@@ -5525,7 +5551,7 @@ dependencies = [
   "flate2",
   "icu_capi",
   "libc",
@@ -61,7 +69,7 @@ index bd6c84360..e17256e55 100644
   "mozjs_collator_glue",
   "mozjs_locale_glue",
   "mozjs_normalizer_glue",
-@@ -6549,7 +6574,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -6549,7 +6575,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "54a351c59c9045dfd196da7bc84279dbe6d891c2fc0bb19b988de169dd60f1c9"
  dependencies = [
   "libc",
@@ -70,7 +78,7 @@ index bd6c84360..e17256e55 100644
  ]
  
  [[package]]
-@@ -7753,9 +7778,9 @@ dependencies = [
+@@ -7753,9 +7779,9 @@ dependencies = [
  
  [[package]]
  name = "rustls"
@@ -82,7 +90,7 @@ index bd6c84360..e17256e55 100644
  dependencies = [
   "aws-lc-rs",
   "log",
-@@ -7814,6 +7839,35 @@ version = "0.2.0"
+@@ -7814,6 +7840,35 @@ version = "0.2.0"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "eec689c0bc40ff2458a5977b6619cb718087084a18e02a131c599b62d05e1a5f"
  
@@ -118,13 +126,21 @@ index bd6c84360..e17256e55 100644
  [[package]]
  name = "rustls-webpki"
  version = "0.103.17"
-@@ -10280,6 +10334,79 @@ dependencies = [
+@@ -10280,6 +10335,88 @@ dependencies = [
   "windows-sys 0.61.2",
  ]
  
 +[[package]]
-+name = "sovereign-browser"
++name = "sovereign-bridge"
 +version = "0.1.0"
++source = "git+https://github.com/ZeroAetherion/Sovereign-OS?rev=2408c056497c31f19730ac693f70f6168745b6cb#2408c056497c31f19730ac693f70f6168745b6cb"
++dependencies = [
++ "sovereign-sdk",
++]
++
++[[package]]
++name = "sovereign-browser"
++version = "0.2.0"
 +dependencies = [
 + "dpi",
 + "euclid",
@@ -145,9 +161,10 @@ index bd6c84360..e17256e55 100644
 +
 +[[package]]
 +name = "sovereign-browser-shell"
-+version = "0.1.0"
++version = "0.2.0"
 +dependencies = [
 + "sha2 0.10.9",
++ "sovereign-bridge",
 + "sovereign-client",
 + "sovereign-gfx",
 + "sovereign-net",
@@ -159,7 +176,7 @@ index bd6c84360..e17256e55 100644
 +[[package]]
 +name = "sovereign-client"
 +version = "0.1.0"
-+source = "git+https://github.com/Zero19-85/Sovereign-OS?rev=167d6ba3903407ce4ce211d8c46d5378909cd5d4#167d6ba3903407ce4ce211d8c46d5378909cd5d4"
++source = "git+https://github.com/ZeroAetherion/Sovereign-OS?rev=2408c056497c31f19730ac693f70f6168745b6cb#2408c056497c31f19730ac693f70f6168745b6cb"
 +dependencies = [
 + "sovereign-gfx",
 + "sovereign-sdk",
@@ -169,12 +186,12 @@ index bd6c84360..e17256e55 100644
 +[[package]]
 +name = "sovereign-gfx"
 +version = "0.1.0"
-+source = "git+https://github.com/Zero19-85/Sovereign-OS?rev=167d6ba3903407ce4ce211d8c46d5378909cd5d4#167d6ba3903407ce4ce211d8c46d5378909cd5d4"
++source = "git+https://github.com/ZeroAetherion/Sovereign-OS?rev=2408c056497c31f19730ac693f70f6168745b6cb#2408c056497c31f19730ac693f70f6168745b6cb"
 +
 +[[package]]
 +name = "sovereign-net"
 +version = "0.1.0"
-+source = "git+https://github.com/Zero19-85/Sovereign-OS?rev=167d6ba3903407ce4ce211d8c46d5378909cd5d4#167d6ba3903407ce4ce211d8c46d5378909cd5d4"
++source = "git+https://github.com/ZeroAetherion/Sovereign-OS?rev=2408c056497c31f19730ac693f70f6168745b6cb#2408c056497c31f19730ac693f70f6168745b6cb"
 +dependencies = [
 + "rustls",
 + "rustls-rustcrypto",
@@ -185,7 +202,7 @@ index bd6c84360..e17256e55 100644
 +[[package]]
 +name = "sovereign-sdk"
 +version = "0.1.0"
-+source = "git+https://github.com/Zero19-85/Sovereign-OS?rev=167d6ba3903407ce4ce211d8c46d5378909cd5d4#167d6ba3903407ce4ce211d8c46d5378909cd5d4"
++source = "git+https://github.com/ZeroAetherion/Sovereign-OS?rev=2408c056497c31f19730ac693f70f6168745b6cb#2408c056497c31f19730ac693f70f6168745b6cb"
 +dependencies = [
 + "rustix 1.1.6",
 +]
@@ -193,12 +210,12 @@ index bd6c84360..e17256e55 100644
 +[[package]]
 +name = "sovereign-wire"
 +version = "0.1.0"
-+source = "git+https://github.com/Zero19-85/Sovereign-OS?rev=167d6ba3903407ce4ce211d8c46d5378909cd5d4#167d6ba3903407ce4ce211d8c46d5378909cd5d4"
++source = "git+https://github.com/ZeroAetherion/Sovereign-OS?rev=2408c056497c31f19730ac693f70f6168745b6cb#2408c056497c31f19730ac693f70f6168745b6cb"
 +
  [[package]]
  name = "speexdsp-resampler"
  version = "0.1.0"
-@@ -10627,6 +10754,18 @@ version = "0.1.0"
+@@ -10627,6 +10764,18 @@ version = "0.1.0"
  source = "registry+https://github.com/rust-lang/crates.io-index"
  checksum = "e454d048db5527d000bfddb77bd072bbf3a1e2ae785f16d9bd116e07c2ab45eb"
  
@@ -217,7 +234,7 @@ index bd6c84360..e17256e55 100644
  [[package]]
  name = "syn"
  version = "2.0.119"
-@@ -13221,6 +13360,12 @@ dependencies = [
+@@ -13221,6 +13370,12 @@ dependencies = [
   "syn 3.0.4",
  ]
  
@@ -364,7 +381,7 @@ index 0891c2bd7..8eb6f8988 100644
          assert_eq!(families.len(), 10);
          let sorted_families = families
 diff --git a/components/net/connector.rs b/components/net/connector.rs
-index d13b910a3..58e712e26 100644
+index d13b910a3..55e2036d5 100644
 --- a/components/net/connector.rs
 +++ b/components/net/connector.rs
 @@ -6,12 +6,13 @@ use std::cell::RefCell;

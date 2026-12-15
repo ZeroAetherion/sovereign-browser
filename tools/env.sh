@@ -12,6 +12,6 @@ export CFLAGS="-I$T/zlib-1.4"
 # pipe waker (no eventfd on Aetherion: Zero19-85/Aetherion#18).
 export OHOS_SDK_FONTS_DIR="$SHARE/fonts"
 export RUSTFLAGS="--cfg ohos_mock --cfg mio_unsupported_force_waker_pipe -C target-feature=+crt-static"
-# Private git dependencies (Zero19-85/Sovereign-OS) through git's own
+# Private git dependencies (ZeroAetherion/Sovereign-OS) through git's own
 # credential helpers.
 export CARGO_NET_GIT_FETCH_WITH_CLI=true

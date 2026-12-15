@@ -233,7 +233,7 @@ def main():
         "SPDXID": "SPDXRef-sovereign-browser",
         "name": "sovereign-browser",
         "versionInfo": version,
-        "downloadLocation": "https://github.com/Zero19-85/sovereign-browser",
+        "downloadLocation": "https://github.com/ZeroAetherion/sovereign-browser",
         "licenseConcluded": "MPL-2.0",
         "licenseDeclared": "MPL-2.0",
         "copyrightText": "NOASSERTION",
@@ -269,7 +269,7 @@ def main():
     sbom = {
         "spdxVersion": "SPDX-2.3", "dataLicense": "CC0-1.0", "SPDXID": "SPDXRef-DOCUMENT",
         "name": f"sovereign-browser-{version}",
-        "documentNamespace": f"https://github.com/Zero19-85/sovereign-browser/spdx/{version}-{src[:16]}",
+        "documentNamespace": f"https://github.com/ZeroAetherion/sovereign-browser/spdx/{version}-{src[:16]}",
         "creationInfo": {"created": "2026-12-13T00:00:00Z", "creators": ["Tool: sovereign-browser tools/release.py"]},
         "hasExtractedLicensingInfos": [{"licenseId": "LicenseRef-DejaVu", "name": "DejaVu Fonts License",
                                         "extractedText": dejavu_licence}],

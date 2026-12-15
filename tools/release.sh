@@ -3,7 +3,7 @@
 # dist/v$VERSION and the local cache Sovereign OS fetches from
 # (~/.cache/sovereign-browser/v$VERSION; `cargo xtask fetch-browser`).
 # Publishing them as a GitHub release is a separate, deliberate step:
-#   gh release create v$VERSION -R Zero19-85/sovereign-browser dist/v$VERSION/*
+#   gh release create v$VERSION -R ZeroAetherion/sovereign-browser dist/v$VERSION/*
 set -eu
 here=$(cd "$(dirname "$0")/.." && pwd)
 . "$here/tools/pins.sh"

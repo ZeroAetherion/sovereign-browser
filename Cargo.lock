@@ -904,13 +904,14 @@ dependencies = [
 [[package]]
 name = "sovereign-bridge"
 version = "0.1.0"
+source = "git+https://github.com/ZeroAetherion/Sovereign-OS?rev=2408c056497c31f19730ac693f70f6168745b6cb#2408c056497c31f19730ac693f70f6168745b6cb"
 dependencies = [
  "sovereign-sdk",
 ]
 
 [[package]]
 name = "sovereign-browser-shell"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "sha2 0.10.9",
  "sovereign-bridge",
@@ -925,6 +926,7 @@ dependencies = [
 [[package]]
 name = "sovereign-client"
 version = "0.1.0"
+source = "git+https://github.com/ZeroAetherion/Sovereign-OS?rev=2408c056497c31f19730ac693f70f6168745b6cb#2408c056497c31f19730ac693f70f6168745b6cb"
 dependencies = [
  "sovereign-gfx",
  "sovereign-sdk",
@@ -934,10 +936,12 @@ dependencies = [
 [[package]]
 name = "sovereign-gfx"
 version = "0.1.0"
+source = "git+https://github.com/ZeroAetherion/Sovereign-OS?rev=2408c056497c31f19730ac693f70f6168745b6cb#2408c056497c31f19730ac693f70f6168745b6cb"
 
 [[package]]
 name = "sovereign-net"
 version = "0.1.0"
+source = "git+https://github.com/ZeroAetherion/Sovereign-OS?rev=2408c056497c31f19730ac693f70f6168745b6cb#2408c056497c31f19730ac693f70f6168745b6cb"
 dependencies = [
  "rustls",
  "rustls-rustcrypto",
@@ -948,6 +952,7 @@ dependencies = [
 [[package]]
 name = "sovereign-sdk"
 version = "0.1.0"
+source = "git+https://github.com/ZeroAetherion/Sovereign-OS?rev=2408c056497c31f19730ac693f70f6168745b6cb#2408c056497c31f19730ac693f70f6168745b6cb"
 dependencies = [
  "rustix",
 ]
@@ -955,6 +960,7 @@ dependencies = [
 [[package]]
 name = "sovereign-wire"
 version = "0.1.0"
+source = "git+https://github.com/ZeroAetherion/Sovereign-OS?rev=2408c056497c31f19730ac693f70f6168745b6cb#2408c056497c31f19730ac693f70f6168745b6cb"
 
 [[package]]
 name = "spki"

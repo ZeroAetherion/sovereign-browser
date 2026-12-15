@@ -53,7 +53,7 @@ The release fails on a native crate it does not know. The licences must stay wit
 Sovereign OS pins the MANIFEST's SHA-256 (`xtask/src/browser.rs`) and verifies every file against it (`cargo xtask fetch-browser`). Publishing is a GitHub release of the same assets:
 
 ```sh
-gh release create <tag> dist/<tag>/* --repo Zero19-85/sovereign-browser
+gh release create <tag> dist/<tag>/* --repo ZeroAetherion/sovereign-browser
 ```
 
 ## Running it on the host
