@@ -45,6 +45,7 @@ This writes `dist/<tag>/` and copies it to `~/.cache/sovereign-browser/<tag>/`. 
 
 - **Flat assets:** the binary, the DejaVu fonts (checked against `DEJAVU_SHA256`) and the pages.
 - **`LICENSES.txt`:** the licence texts.
+- **`LICENSE`, `NOTICE`, `LICENSING.md`, `TRADEMARKS.md`:** the project's own legal files, copied from the repository (releases after v0.2.0; v0.2.0 does not have them).
 - **`sbom.spdx.json`:** SPDX 2.3. It lists every Rust package of the normal dependency graph and every native C/C++ component, and names the binary's SHA-256.
 - **`MANIFEST`:** `sha256  size  install-path` per file, plus the sources (this tree's content hash, the Servo commit, `mozjs_sys`, DejaVu, Zig).
 

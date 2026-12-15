@@ -11,6 +11,8 @@ OUT_DIR gets the release assets, each a plain file:
 * sovereign-browser   the static binary
 * DejaVu*.ttf         the fonts, start.html, test.html, signin.html: the browser's pages
 * LICENSES.txt        every component's licence text, with a list of them
+* LICENSE, NOTICE, LICENSING.md, TRADEMARKS.md
+                      Sovereign Browser's own legal files, as in the repository
 * sbom.spdx.json      SPDX 2.3: every Rust package compiled in (from
                       `cargo tree`), every C/C++ component, every file
 * MANIFEST            SHA-256, size and install path of each asset
@@ -37,6 +39,9 @@ FONTS = [
     "DejaVuSansMono.ttf", "DejaVuSansMono-Bold.ttf", "DejaVuSansMono-Oblique.ttf", "DejaVuSansMono-BoldOblique.ttf",
 ]
 PAGES = ["start.html", "test.html", "signin.html"]
+# The project's own legal files, shipped beside LICENSES.txt as they are in
+# the repository (TRADEMARKS.md asks every copy to keep LICENSE and NOTICE).
+LEGAL = ["LICENSE", "NOTICE", "LICENSING.md", "TRADEMARKS.md"]
 
 # C/C++ inside crates that declare `links` (or build native code): what it
 # is and its licence. A new native crate stops the release until it is
@@ -197,7 +202,9 @@ def main():
     lines = [
         f"Sovereign Browser {version} for {TARGET}: licences",
         "",
-        "Sovereign Browser itself is MPL-2.0 (see MPL-2.0 below, and LICENSE in its repository).",
+        "Sovereign Browser itself is MPL-2.0 (see MPL-2.0 below, and LICENSE beside this file).",
+        "Its attributions are in NOTICE, its names and logo in TRADEMARKS.md, and LICENSING.md",
+        "explains both.",
         "The binary contains the Rust packages, C/C++ components and runtime listed here; the",
         "fonts are DejaVu " + pins["DEJAVU_VERSION"] + ". Each component's licence texts follow the list.",
         "",
@@ -223,6 +230,9 @@ def main():
     with open(os.path.join(out, "LICENSES.txt"), "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
     assets.append((f"{SHARE}/LICENSES.txt", "LICENSES.txt"))
+    for name in LEGAL:
+        shutil.copyfile(os.path.join(HERE, name), os.path.join(out, name))
+        assets.append((f"{SHARE}/{name}", name))
 
     src = source_hash()
     # A development build links a local Sovereign OS checkout: said so in

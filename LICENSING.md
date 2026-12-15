@@ -34,8 +34,9 @@ MPL-2.0. New files of your own that you add alongside them can be under any lice
 
 **If you ship a binary** (as Sovereign OS does), tell recipients where to get the source of the
 MPL-2.0 files in it, and keep [`LICENSE`](LICENSE), [`NOTICE`](NOTICE) and the license texts of
-the components inside it. Every release already carries `LICENSES.txt` (every component's license
-text) and `sbom.spdx.json` (an SPDX 2.3 list of everything compiled in); see
+the components inside it. Every release carries `LICENSES.txt` (every component's license text)
+and `sbom.spdx.json` (an SPDX 2.3 list of everything compiled in). Releases after v0.2.0 also carry
+`LICENSE`, `NOTICE`, `LICENSING.md` and `TRADEMARKS.md` beside them; see
 [`docs/building.md`](docs/building.md).
 
 **If you only talk to the browser** (for example over `sovereign-wire` or
