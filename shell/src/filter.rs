@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Bobby "Zero" Spicer
+// SPDX-License-Identifier: MPL-2.0
+
 //! The in-browser ad and tracker filter: the second level of blocking.
 //!
 //! The first is `gabriel-net-angel`'s DNS sinkhole, which refuses the

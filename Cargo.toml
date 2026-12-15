@@ -9,8 +9,9 @@ exclude = ["port", "third_party"]
 [workspace.package]
 version = "0.2.0"
 edition = "2024"
-authors = ["The Sovereign Browser Contributors"]
+authors = ["Bobby \"Zero\" Spicer"]
 repository = "https://github.com/ZeroAetherion/sovereign-browser"
+homepage = "https://origin1985.com"
 license = "MPL-2.0"
 publish = false
 

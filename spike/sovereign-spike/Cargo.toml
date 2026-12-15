@@ -2,6 +2,9 @@
 name = "sovereign-spike"
 version = "0.0.1"
 edition = "2024"
+authors = ["Bobby \"Zero\" Spicer"]
+repository = "https://github.com/ZeroAetherion/sovereign-browser"
+homepage = "https://origin1985.com"
 license = "MPL-2.0"
 publish = false
 

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Bobby "Zero" Spicer
+// SPDX-License-Identifier: MPL-2.0
+
 //! A deterministic engine for tests and smoke screenshots.
 //!
 //! It fetches nothing and runs no script: a page is drawn from its URL

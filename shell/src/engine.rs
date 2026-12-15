@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Bobby "Zero" Spicer
+// SPDX-License-Identifier: MPL-2.0
+
 //! The seam between the browser window and a web engine.
 //!
 //! [`WebEngine`] is all the shell knows of one tab's engine: it loads and

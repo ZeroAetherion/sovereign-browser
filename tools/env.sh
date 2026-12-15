@@ -9,7 +9,7 @@ export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-12}
 export CFLAGS="-I$T/zlib-1.4"
 # Aetherion: no fontconfig (a fixed fonts directory and Servo's ohos_mock
 # font list; SOVEREIGN_BROWSER_FONTS overrides it at run time), and mio's
-# pipe waker (no eventfd on Aetherion: Zero19-85/Aetherion#18).
+# pipe waker (no eventfd on Aetherion: ZeroAetherion/Aetherion#18).
 export OHOS_SDK_FONTS_DIR="$SHARE/fonts"
 export RUSTFLAGS="--cfg ohos_mock --cfg mio_unsupported_force_waker_pipe -C target-feature=+crt-static"
 # Private git dependencies (ZeroAetherion/Sovereign-OS) through git's own

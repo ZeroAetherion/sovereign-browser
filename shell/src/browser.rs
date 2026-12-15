@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Bobby "Zero" Spicer
+// SPDX-License-Identifier: MPL-2.0
+
 //! The browser window: a toolbar (back, forward, reload, the tab strip
 //! button, the address bar, a loading mark), a collapsible vertical tab
 //! strip on the left and the page area, shown whole or split into two or

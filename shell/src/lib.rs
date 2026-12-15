@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Bobby "Zero" Spicer
+// SPDX-License-Identifier: MPL-2.0
+
 //! # Sovereign Browser shell
 //!
 //! Everything of Sovereign Browser that does not depend on the web engine:

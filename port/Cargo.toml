@@ -6,6 +6,9 @@ name = "sovereign-browser"
 description = "Sovereign Browser: Servo with SWGL software rendering in a Sovereign OS window"
 version = "0.2.0"
 edition = "2024"
+authors = ["Bobby \"Zero\" Spicer"]
+repository = "https://github.com/ZeroAetherion/sovereign-browser"
+homepage = "https://origin1985.com"
 license = "MPL-2.0"
 publish = false
 

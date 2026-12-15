@@ -1,3 +1,5 @@
+// Copyright (c) 2026 Bobby "Zero" Spicer
+// SPDX-License-Identifier: MPL-2.0
 /* This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
@@ -120,7 +122,7 @@ fn servo_host(a: &Args, waker: &app::Waker) -> ServoHost {
     prefs.network_https_proxy_uri = String::new();
     prefs.network_use_webpki_roots = true;
     // WebAssembly needs fault handlers Aetherion does not run yet
-    // (Zero19-85/Aetherion#19): a trap would kill the browser.
+    // (ZeroAetherion/Aetherion#19): a trap would kill the browser.
     prefs.js_wasm_enabled = false;
     let opts = Opts { certificate_path: a.ca.clone(), host_file: a.hosts.clone().map(Into::into), ..Opts::default() };
     let servo = ServoBuilder::default()

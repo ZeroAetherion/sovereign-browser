@@ -1,0 +1,45 @@
+Sovereign Browser
+Copyright (c) 2026 Bobby "Zero" Spicer and The Sovereign Browser Project Developers
+
+This product is licensed under the Mozilla Public License, version 2.0
+(MPL-2.0). See the LICENSE file, or https://mozilla.org/MPL/2.0/.
+
+"Sovereign Browser", "Sovereign OS", "Aetherion", "Sovereign AI", "Sovereign
+Void", "Sovereign Studio", "Nova", "Echo", "Origin1985" and the Runic Logo are
+reserved marks. The license grants no rights to them. See TRADEMARKS.md.
+
+Source: https://github.com/ZeroAetherion/sovereign-browser
+
+
+Third-party software
+--------------------
+
+This product includes software developed by other parties. Their copyright
+notices and license headers are kept unchanged.
+
+Servo
+  Copyright The Servo Project Developers.
+  Licensed under the Mozilla Public License, version 2.0 (MPL-2.0).
+  https://github.com/servo/servo
+  Servo is a trademark of the Linux Foundation Europe. This product is not
+  affiliated with or endorsed by the Servo project.
+
+Mozilla SpiderMonkey (through the mozjs_sys crate)
+  Copyright Mozilla Foundation and contributors.
+  Licensed under the Mozilla Public License, version 2.0 (MPL-2.0).
+  https://spidermonkey.dev
+  Mozilla, Firefox and SpiderMonkey are trademarks of the Mozilla Foundation.
+  This product is not affiliated with or endorsed by Mozilla.
+
+sovereign-net, and the other Sovereign OS libraries (sovereign-sdk,
+sovereign-wire, sovereign-client, sovereign-bridge, sovereign-gfx)
+  Copyright (c) 2026 The Sovereign OS Contributors (as of the pinned commit
+  2408c056497c31f19730ac693f70f6168745b6cb)
+  Licensed under the MIT License or the Apache License, version 2.0, at your
+  option (MIT OR Apache-2.0). See licenses/LICENSE-MIT and
+  licenses/LICENSE-APACHE.
+  https://github.com/ZeroAetherion/Sovereign-OS
+  sovereign-gfx also includes the Spleen fonts (BSD-2-Clause).
+
+Every release lists all components compiled into the binary, with their
+licenses, in sbom.spdx.json, and carries their license texts in LICENSES.txt.

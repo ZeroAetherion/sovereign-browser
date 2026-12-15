@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Bobby "Zero" Spicer
+// SPDX-License-Identifier: MPL-2.0
+
 //! What the address bar accepts, and the browser's own pages.
 //!
 //! The browser has no search engine (zero bloat): text is either an

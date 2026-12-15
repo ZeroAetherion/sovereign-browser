@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Bobby "Zero" Spicer
+// SPDX-License-Identifier: MPL-2.0
+
 //! The browser's two ways to run an engine.
 //!
 //! * [`run_desktop`]: a window on the Sovereign OS desktop. One `epoll`

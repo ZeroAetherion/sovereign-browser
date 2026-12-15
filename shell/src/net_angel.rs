@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Bobby "Zero" Spicer
+// SPDX-License-Identifier: MPL-2.0
+
 //! TCP for the engine, through `gabriel-net-angel`.
 //!
 //! Aetherion has no `AF_INET` sockets: `gabriel-net-angel` owns the network and

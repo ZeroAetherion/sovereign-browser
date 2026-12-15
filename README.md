@@ -2,7 +2,15 @@
 
 A zero-bloat Rust browser shell on [Servo](https://servo.org) for Sovereign OS.
 
-- **Licence:** MPL-2.0 for the whole repository (see `LICENSE`), matching Servo.
+Created by Bobby "Zero" Spicer.
+
+> **License:** Sovereign Browser is `MPL-2.0`, the same license as Servo: the verbatim text is in
+> **[LICENSE](LICENSE)**, and **[LICENSING.md](LICENSING.md)** explains what it means for forks,
+> binaries and future `MIT OR Apache-2.0` SDK crates. No GPL code is compiled into the binary.
+> Third-party attributions (Servo, SpiderMonkey, `sovereign-net`) are in **[NOTICE](NOTICE)**.
+> The names Sovereign Browser, Sovereign OS, Aetherion and the Runic Logo are not licensed: modified
+> versions must be renamed, see **[TRADEMARKS.md](TRADEMARKS.md)**.
+
 - **Builds:** locally, with a compile cache. SpiderMonkey is built once into an archive (`MOZJS_CREATE_ARCHIVE`), and later builds link that archive (`MOZJS_ARCHIVE`). Releases are pinned static binaries with a manifest and SBOM. Sovereign OS fetches one by hash (`cargo xtask fetch-browser`), so its CI never compiles Servo or SpiderMonkey.
 - **Desktop path (Phase 4):** a `WebEngine` trait, rendered in software into `sovereign-wire` v3 surfaces, ready for Vulkan/GSP later.
 - **Network:** through `gabriel-net-angel` (`sovereign-net`). The Aetherion kernel has no `AF_INET` sockets, and TLS runs in the browser's own process.
