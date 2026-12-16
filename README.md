@@ -17,6 +17,28 @@ Created by Bobby "Zero" Spicer.
 
 ## Status
 
+Version **v0.4.0** (Sovereign OS Phase 5 M1, not yet released) fixes what
+the first bare-metal runs found in everyday browsing:
+
+- **Tabs on top:** a tab row above the toolbar by default, each tab with
+  a close button (×, or a middle click) and `+` at the end; `Ctrl+B`
+  switches to the vertical strip, which has the same buttons. Closing the
+  last tab (× or `Ctrl+W`) closes the window, as other browsers do.
+- **New windows as tabs:** `target="_blank"` links and `window.open`
+  popups (a provider's sign-in window) open as a tab right after their
+  opener, through Servo's auxiliary `WebView`, so `window.opener` and
+  `postMessage` work. A page may open one only within 5 s of a click or
+  key in its tab; other popups are blocked and logged. `window.close()`
+  closes the tab.
+- **Clicks after shortcuts:** a page is told every key it saw go down
+  is up when it loses the keyboard, and never sees the release of a key
+  it did not see go down. Before, Ctrl+L or Ctrl+W left Ctrl down in the
+  page, so every later click was a Ctrl+click (a new window, refused
+  before this release): the dead links of the first bare-metal runs.
+- **Resizing:** the window follows the compositor's maximize, restore and
+  edge drags. A burst of sizes is applied once, the old frame is shown at
+  the new size at once, and hidden tabs are resized only when they show.
+
 Release **v0.3.0** (Sovereign OS Phase 5 M1) lets programs open addresses
 in the browser, so `claude auth login` can sign in through it:
 
@@ -65,7 +87,7 @@ Servo with SWGL:
   in Sovereign OS.
 
 It renders headless for tests (`--headless`, with script steps
-`+ADDRESS` and `@panes=N`), and Sovereign OS pins the release by its
+`+ADDRESS`, `@panes=N`, `@click=X,Y`, `@close=N`, `@size=WxH` and `@ctrl=K`), and Sovereign OS pins the release by its
 MANIFEST's SHA-256 and compares it with host renders in CI. WebAssembly
 stays off for now.
 

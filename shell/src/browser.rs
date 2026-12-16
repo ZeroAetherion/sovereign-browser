@@ -1,10 +1,12 @@
 // Copyright (c) 2026 Bobby "Zero" Spicer
 // SPDX-License-Identifier: MPL-2.0
 
-//! The browser window: a toolbar (back, forward, reload, the tab strip
-//! button, the address bar, a loading mark), a collapsible vertical tab
-//! strip on the left and the page area, shown whole or split into two or
-//! three columns (panes), as one `sovereign-wire` v3 window.
+//! The browser window: a row of tabs across the top (each with its close
+//! button `×`, then `+`), a toolbar (back, forward, reload, the tab layout
+//! button, the address bar, a loading mark) and the page area, shown whole
+//! or split into two or three columns (panes), as one `sovereign-wire` v3
+//! window. Ctrl+B (or the toolbar's tab layout button) moves the tabs to a
+//! vertical strip on the left instead, and back.
 //!
 //! [`Browser`] is a deterministic state machine like Sovereign OS's other
 //! clients: compositor events go in ([`Browser::handle`]), each tab's
@@ -23,12 +25,27 @@
 //!
 //! **Keys.** Ctrl+L focuses the address bar (Enter loads, Esc goes back to
 //! the page), F5 or Ctrl+R reloads, Alt+Left/Right go back and forward,
-//! Ctrl+T opens a tab, Ctrl+W closes one, Ctrl+Tab / Ctrl+Shift+Tab show
-//! the next / previous tab in the focused pane, Ctrl+Shift+1/2/3 show one,
-//! two or three panes, F6 moves to the next pane, Ctrl+B folds the tab
-//! strip; everything else goes to whichever has the keyboard. A click on
-//! a tab shows it, a middle click closes it, `+` opens one. The window is
-//! resizable: a `Configure` lays the panes out again.
+//! Ctrl+T opens a tab, Ctrl+W closes the focused one, Ctrl+Tab /
+//! Ctrl+Shift+Tab show the next / previous tab in the focused pane,
+//! Ctrl+Shift+1/2/3 show one, two or three panes, F6 moves to the next
+//! pane, Ctrl+B switches between the top tab row and the vertical strip;
+//! everything else goes to whichever has the keyboard. A click on a tab
+//! shows it, a click on its `×` (or a middle click on the tab) closes it,
+//! `+` opens one. As in Edge and Chrome, closing the last tab (Ctrl+W, its
+//! `×`, or the page's own `window.close()`) closes the window.
+//!
+//! **New windows.** A page's request for a new window (`target="_blank"`,
+//! `window.open`, a sign-in popup) opens a tab right after its opener,
+//! shown in the focused pane; its engine comes from the opener's
+//! ([`WebEngine::take_new_window`]), so the page keeps `window.opener`.
+//! The engine allows one only within a few seconds of a click or key in
+//! that tab (popups nobody asked for are blocked and logged).
+//!
+//! **Resizing.** The window is resizable (maximize, the frame's edges and
+//! corners in the compositor): a `Configure` is answered with a window of
+//! that size at once, the old page pixels kept where they fit, and only
+//! the latest size of a burst reaches the shown tabs' engines (hidden tabs
+//! take their pane's size when shown).
 //!
 //! **Sign-in redirects.** In a tab Sovereign AI opened for one of its
 //! sign-ins ([`Call::Open`] of an address carrying a `state`), an OAuth
@@ -90,8 +107,10 @@ pub const REDIRECT_TTL_MS: u64 = 10 * 60_000;
 pub const MAX_REDIRECTS: usize = 4;
 /// How long a read waits for the engine's extraction (ms).
 pub const EXTRACT_WAIT_MS: u64 = 10_000;
-/// The tab strip's width in characters (unfolded).
+/// The vertical tab strip's width in characters.
 const STRIP_COLS: i32 = 22;
+/// The widest a tab of the top row gets, in characters.
+const TAB_COLS: i32 = 26;
 /// Most `blocked` lines logged per page load.
 const MAX_BLOCK_LOG: u32 = 20;
 
@@ -113,6 +132,8 @@ pub const ERROR: Color = rgb(0xff, 0x7b, 0x86);
 pub const BLANK: Color = rgb(0xff, 0xff, 0xff);
 /// The tab strip and the lines between panes.
 pub const STRIP: Color = rgb(0x17, 0x1a, 0x22);
+/// A hovered close button's disc.
+pub const CLOSE_HOVER: Color = rgb(0x4a, 0x52, 0x63);
 
 /// Linux key codes the browser uses itself.
 mod keys {
@@ -139,6 +160,18 @@ mod keys {
     pub const END: u16 = 107;
     pub const INSERT: u16 = 110;
     pub const DELETE: u16 = 111;
+
+    /// The `mods` bit modifier key `code` holds (0: not a modifier).
+    pub fn modifier(code: u16) -> u8 {
+        use sovereign_wire::mods;
+        match code {
+            29 | 97 => mods::CTRL,
+            42 | 54 => mods::SHIFT,
+            56 | 100 => mods::ALT,
+            125 | 126 => mods::META,
+            _ => 0,
+        }
+    }
 }
 
 /// Toolbar buttons.
@@ -184,30 +217,69 @@ impl Metrics {
         Self { font, bar, scale, pad }
     }
 
-    fn button(&self, i: i32) -> Rect {
+    /// Toolbar button `i`, the toolbar's top at `y0`.
+    fn button(&self, y0: i32, i: i32) -> Rect {
         let side = self.bar - 2 * self.pad + 4;
-        Rect::new(self.pad + i * (side + self.pad / 2), (self.bar - side) / 2, side, side)
+        Rect::new(self.pad + i * (side + self.pad / 2), y0 + (self.bar - side) / 2, side, side)
     }
 
-    fn field(&self, width: u32) -> Rect {
-        let x = self.button(TOOLS.len() as i32).x + self.pad / 2;
+    fn field(&self, y0: i32, width: u32) -> Rect {
+        let x = self.button(y0, TOOLS.len() as i32).x + self.pad / 2;
         let h = self.bar - 2 * self.pad + 4;
-        Rect::new(x, (self.bar - h) / 2, (width as i32 - x - self.bar).max(16), h)
+        Rect::new(x, y0 + (self.bar - h) / 2, (width as i32 - x - self.bar).max(16), h)
     }
 
-    fn mark(&self, width: u32) -> Rect {
+    fn mark(&self, y0: i32, width: u32) -> Rect {
         let s = self.font.height as i32 / 2;
-        Rect::new(width as i32 - self.bar / 2 - s / 2, (self.bar - s) / 2, s, s)
+        Rect::new(width as i32 - self.bar / 2 - s / 2, y0 + (self.bar - s) / 2, s, s)
     }
 
-    fn strip_width(&self, open: bool) -> i32 {
-        let fw = self.font.width as i32;
-        if open { STRIP_COLS * fw + 2 * self.pad } else { 3 * fw + self.pad }
+    fn strip_width(&self) -> i32 {
+        STRIP_COLS * self.font.width as i32 + 2 * self.pad
     }
 
     fn row(&self) -> i32 {
         self.font.height as i32 + self.pad
     }
+
+    /// The top tab row's height.
+    fn tabs_h(&self) -> i32 {
+        self.font.height as i32 + 2 * self.pad
+    }
+
+    /// The close button's side.
+    fn close_side(&self) -> i32 {
+        self.font.height as i32
+    }
+}
+
+/// What a point of the tab row or strip is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TabHit {
+    /// A tab.
+    Tab(usize),
+    /// A tab's close button.
+    Close(usize),
+    /// The new-tab button.
+    New,
+}
+
+/// `old`'s pixels in a `w` x `h` image (what does not fit dropped, the
+/// rest blank): the frame shown at a new size until the engine paints it.
+/// A tab's address for the log, without its query: a page that has not
+/// loaded anything yet (a new window before its first navigation) is
+/// `about:blank`.
+fn logged_url(url: &str, share: &str) -> String {
+    if url.is_empty() { "about:blank".into() } else { logged(&address::display(url, share)) }
+}
+
+fn regrow(old: &Image, w: u32, h: u32) -> Image {
+    let mut img = Image::new(w, h, BLANK);
+    let cw = old.width().min(w) as usize;
+    for y in 0..old.height().min(h) {
+        img.row_mut(y)[..cw].copy_from_slice(&old.row(y)[..cw]);
+    }
+    img
 }
 
 /// Who has the keyboard inside the window.
@@ -276,6 +348,12 @@ enum Waiting {
 struct Tab {
     /// Stable id (tabs are numbered by position).
     uid: u64,
+    /// The keys its engine was told are down: their releases, and only
+    /// theirs, reach it, and it is told they are up when it loses the
+    /// keyboard ([`Browser::focus_engines`]). A Servo document keeps the
+    /// modifiers of the last key event it saw: a Ctrl it never saw
+    /// released would make every later click a Ctrl+click (a new window).
+    held: Vec<u16>,
     /// `None`: asleep.
     engine: Option<Box<dyn WebEngine>>,
     /// The engine's address (resolved), or the one to load.
@@ -354,7 +432,16 @@ pub struct Browser {
     /// The tab each pane shows (indices into `tabs`, distinct).
     panes: Vec<usize>,
     focused: usize,
-    strip_open: bool,
+    /// The tabs are a vertical strip on the left (Ctrl+B), not the top row.
+    vertical: bool,
+    /// A tab-row press waiting for its release (a close button, `+`).
+    pressed_tab: Option<TabHit>,
+    /// The close button under the pointer.
+    hover_close: Option<usize>,
+    /// The newest size the compositor configured, not applied yet.
+    configured: Option<(u32, u32)>,
+    /// The focused pane's area as last logged.
+    logged_area: Option<Rect>,
     next_uid: u64,
     clock: u64,
     now: u64,
@@ -407,7 +494,11 @@ impl Browser {
             tabs: Vec::new(),
             panes: Vec::new(),
             focused: 0,
-            strip_open: true,
+            vertical: false,
+            pressed_tab: None,
+            hover_close: None,
+            configured: None,
+            logged_area: None,
             next_uid: 1,
             clock: 0,
             now: 0,
@@ -497,16 +588,89 @@ impl Browser {
         self.panes.get(self.focused).copied()
     }
 
+    /// Whether the tabs are the vertical strip (else the top row).
+    pub const fn vertical_tabs(&self) -> bool {
+        self.vertical
+    }
+
+    /// The top tab row (empty with the vertical strip).
+    fn tabs_rect(&self) -> Rect {
+        match self.m {
+            Some(m) if !self.vertical => Rect::new(0, 0, self.size.0 as i32, m.tabs_h()),
+            _ => Rect::new(0, 0, self.size.0 as i32, 0),
+        }
+    }
+
+    /// The toolbar's top.
+    fn bar_y(&self) -> i32 {
+        self.tabs_rect().h
+    }
+
     fn strip_rect(&self) -> Rect {
         let Some(m) = self.m else { return Rect::new(0, 0, 0, 0) };
-        let w = m.strip_width(self.strip_open).min(self.size.0 as i32 / 3);
-        Rect::new(0, m.bar, w, (self.size.1 as i32 - m.bar).max(1))
+        let top = self.bar_y() + m.bar;
+        if !self.vertical {
+            return Rect::new(0, top, 0, (self.size.1 as i32 - top).max(1));
+        }
+        let w = m.strip_width().min(self.size.0 as i32 / 3);
+        Rect::new(0, top, w, (self.size.1 as i32 - top).max(1))
     }
 
     fn content_rect(&self) -> Rect {
-        let bar = self.m.map_or(0, |m| m.bar);
+        let top = self.bar_y() + self.m.map_or(0, |m| m.bar);
         let x = self.strip_rect().w;
-        Rect::new(x, bar, (self.size.0 as i32 - x).max(1), (self.size.1 as i32 - bar).max(1))
+        Rect::new(x, top, (self.size.0 as i32 - x).max(1), (self.size.1 as i32 - top).max(1))
+    }
+
+    /// The top row's tabs (each with its close button) and `+`.
+    fn top_tabs(&self) -> (Vec<(Rect, Rect)>, Rect) {
+        let Some(m) = self.m else { return (Vec::new(), Rect::new(0, 0, 0, 0)) };
+        let row = self.tabs_rect();
+        let (fw, side) = (m.font.width as i32, m.close_side());
+        let top = row.y + m.pad / 2;
+        let h = row.h - m.pad / 2;
+        let plus_w = h;
+        let n = self.tabs.len().max(1) as i32;
+        let avail = (row.w - 2 * m.pad - plus_w).max(n);
+        let each = (avail / n).min(TAB_COLS * fw).max(1);
+        let tabs = (0..self.tabs.len() as i32)
+            .map(|i| {
+                let t = Rect::new(m.pad + i * each, top, (each - 2).max(1), h);
+                let c = Rect::new(t.right() - m.pad / 2 - side, t.y + (t.h - side) / 2, side, side);
+                (t, c)
+            })
+            .collect();
+        (tabs, Rect::new(m.pad + n * each, top, plus_w, h))
+    }
+
+    /// The vertical strip's rows (each with its close button) and `+`.
+    fn strip_rows(&self) -> (Vec<(Rect, Rect)>, Rect) {
+        let Some(m) = self.m else { return (Vec::new(), Rect::new(0, 0, 0, 0)) };
+        let s = self.strip_rect();
+        let side = m.close_side();
+        let row = |i: i32| Rect::new(s.x + 2, s.y + m.pad / 2 + i * m.row(), s.w - 4, m.row());
+        let rows = (0..self.tabs.len() as i32)
+            .map(|i| {
+                let r = row(i);
+                (r, Rect::new(r.right() - m.pad / 2 - side, r.y + (r.h - side) / 2, side, side))
+            })
+            .collect();
+        (rows, row(self.tabs.len() as i32))
+    }
+
+    /// The tab-row or strip element at `x`, `y`.
+    fn tab_hit(&self, x: i32, y: i32) -> Option<TabHit> {
+        let area = if self.vertical { self.strip_rect() } else { self.tabs_rect() };
+        if !area.contains(x, y) {
+            return None;
+        }
+        let (tabs, plus) = if self.vertical { self.strip_rows() } else { self.top_tabs() };
+        if plus.contains(x, y) {
+            return Some(TabHit::New);
+        }
+        tabs.iter().enumerate().find_map(|(i, (t, c))| {
+            if c.contains(x, y) { Some(TabHit::Close(i)) } else { t.contains(x, y).then_some(TabHit::Tab(i)) }
+        })
     }
 
     fn pane_rect(&self, i: usize) -> Rect {
@@ -523,8 +687,30 @@ impl Browser {
         (0..self.panes.len()).find(|&i| self.pane_rect(i).contains(x, y))
     }
 
+    /// Window coordinates of point `x`, `y` of the focused pane's page.
+    pub fn page_point(&self, x: i32, y: i32) -> Option<(i32, i32)> {
+        let r = self.pane_rect(self.focused);
+        (!self.panes.is_empty() && x >= 0 && y >= 0 && x < r.w && y < r.h).then_some((r.x + x, r.y + y))
+    }
+
+    /// Window coordinates of the middle of tab `i`'s close button.
+    pub fn close_button(&self, i: usize) -> Option<(i32, i32)> {
+        let (tabs, _) = if self.vertical { self.strip_rows() } else { self.top_tabs() };
+        tabs.get(i).map(|(_, c)| (c.x + c.w / 2, c.y + c.h / 2))
+    }
+
     /// Requests to send, in order (`sovereign_client::Connection::send`).
     pub fn take_requests(&mut self) -> Vec<Request> {
+        // Only the newest of a burst of `Configure`s is taken (each one the
+        // compositor sent may be answered; a later answer retires the
+        // earlier sizes).
+        if let Some((w, h)) = self.configured.take()
+            && (w, h) != self.size
+            && !self.closed
+        {
+            self.resize(w, h);
+            self.log.push(format!("resized to {w}x{h}"));
+        }
         let mut out = std::mem::take(&mut self.out);
         if !self.waiting
             && let Some(d) = self.damage.as_mut().filter(|d| !d.is_empty())
@@ -585,8 +771,9 @@ impl Browser {
             }
             Event::Configure { id: WINDOW, width, height, .. } => {
                 if self.image.is_some() && self.m.is_some() {
-                    self.resize(width, height);
-                    self.log.push(format!("resized to {width}x{height}"));
+                    // Applied when the requests go out: a burst (a drag of
+                    // the frame) resizes the engines once.
+                    self.configured = Some((width, height));
                 }
             }
             Event::Paste { id: WINDOW, serial, total, offset, bytes } if serial == self.paste_serial => {
@@ -612,7 +799,7 @@ impl Browser {
         }
         for i in done {
             let t = &self.tabs[i];
-            let what = logged(&address::display(&t.url, &self.share));
+            let what = logged_url(&t.url, &self.share);
             self.log.push(if i == 0 && self.tabs.len() == 1 {
                 format!("shown {what} ({} frames)", t.frames)
             } else {
@@ -665,6 +852,7 @@ impl Browser {
         self.next_uid += 1;
         self.tabs.push(Tab {
             uid,
+            held: Vec::new(),
             engine: Some(engine),
             url: String::new(),
             title: None,
@@ -706,11 +894,21 @@ impl Browser {
             self.wake(i);
             let t = &mut self.tabs[i];
             if (t.page.width(), t.page.height()) != (r.w as u32, r.h as u32) {
-                // The old frame stays until the engine paints the new size.
-                t.page = Image::new(r.w as u32, r.h as u32, BLANK);
+                // The old frame stays, where it fits, until the engine
+                // paints the new size.
+                t.page = regrow(&t.page, r.w as u32, r.h as u32);
                 if let Some(e) = t.engine.as_mut() {
                     e.resize(r.w as u32, r.h as u32);
                 }
+            }
+        }
+        if !self.panes.is_empty() {
+            // Where the page is in the window: page coordinates plus this
+            // are window coordinates (on the console, for click offsets).
+            let r = self.pane_rect(self.focused.min(self.panes.len() - 1));
+            if self.logged_area != Some(r) {
+                self.logged_area = Some(r);
+                self.log.push(format!("page area {},{} {}x{}", r.x, r.y, r.w, r.h));
             }
         }
         for (i, t) in self.tabs.iter_mut().enumerate() {
@@ -757,9 +955,18 @@ impl Browser {
         let focused = self.focused_tab();
         let page = self.window_focused && self.focus == Focus::Page;
         for (i, t) in self.tabs.iter_mut().enumerate() {
-            if let Some(e) = t.engine.as_mut() {
-                e.set_focused(page && Some(i) == focused);
+            let Some(e) = t.engine.as_mut() else {
+                t.held.clear();
+                continue;
+            };
+            let has = page && Some(i) == focused;
+            if !has {
+                // Every key it saw go down goes up, with no modifiers left.
+                for code in t.held.drain(..) {
+                    e.input(Input::Key { code, ch: None, mods: 0, pressed: false, repeat: false });
+                }
             }
+            e.set_focused(has);
         }
     }
 
@@ -793,6 +1000,50 @@ impl Browser {
         self.text = typed.to_string();
         self.navigate(typed);
         Some(i)
+    }
+
+    /// A new window tab `opener` opened: a tab right after it, shown in the
+    /// focused pane, with `engine` (already loading the page).
+    fn adopt(&mut self, opener: usize, mut engine: Box<dyn WebEngine>) {
+        if self.tabs.len() >= MAX_TABS {
+            self.log.push(format!("refused a new window from tab {}: at most {MAX_TABS} tabs", opener + 1));
+            return;
+        }
+        engine.set_visible(false);
+        let i = opener + 1;
+        let uid = self.next_uid;
+        self.next_uid += 1;
+        self.tabs.insert(
+            i,
+            Tab {
+                uid,
+                held: Vec::new(),
+                engine: Some(engine),
+                url: String::new(),
+                title: None,
+                loading: true,
+                back: false,
+                forward: false,
+                error: None,
+                page: Image::new(1, 1, BLANK),
+                frames: 0,
+                announce: false,
+                announce_serial: None,
+                used: 0,
+                blocked: 0,
+                text: None,
+                extracting: false,
+                signin: None,
+            },
+        );
+        for p in &mut self.panes {
+            if *p >= i {
+                *p += 1;
+            }
+        }
+        self.log.push(format!("tab {} opened by tab {}", i + 1, opener + 1));
+        self.show_tab(i);
+        self.set_focus(Focus::Page);
     }
 
     /// Show `n` panes (1..=[`MAX_PANES`]): new panes show the tabs shown
@@ -847,13 +1098,36 @@ impl Browser {
         self.sync_bar();
     }
 
+    /// Close the window as its close button would (the last tab closed).
+    fn close_window(&mut self, why: &str) {
+        if self.closed {
+            return;
+        }
+        self.log.push(format!("closing the window: {why}"));
+        // Nothing more to draw: the window goes.
+        self.out.retain(|r| !matches!(r, Request::Attach { .. } | Request::Commit { .. }));
+        self.out.push(Request::Destroy { id: WINDOW });
+        self.damage = None;
+        self.configured = None;
+        let uids: Vec<u64> = self.tabs.iter().map(|t| t.uid).collect();
+        for uid in uids {
+            self.finish_opens(uid, bridge::EIO, "the window was closed".into());
+            self.fail_reads(uid, "the window was closed");
+        }
+        self.closed = true;
+        self.image = None;
+        self.tabs.clear();
+        self.panes.clear();
+    }
+
+    /// Close tab `i`; the last one closes the window (as in Edge and
+    /// Chrome).
     fn close_tab(&mut self, i: usize) {
         if i >= self.tabs.len() {
             return;
         }
         if self.tabs.len() == 1 {
-            // The last tab goes back to the start page.
-            self.go(address::START);
+            self.close_window("the last tab was closed");
             return;
         }
         let uid = self.tabs[i].uid;
@@ -869,10 +1143,13 @@ impl Browser {
                 panes.push(t - usize::from(t > i));
                 continue;
             }
-            let mut rest: Vec<usize> =
-                (0..self.tabs.len()).filter(|x| !shown_elsewhere.contains(x) && !panes.contains(x)).collect();
+            // As in Edge and Chrome: the tab to its right, else to its
+            // left, else the one shown last.
+            let free = |x: &usize| !shown_elsewhere.contains(x) && !panes.contains(x);
+            let mut rest: Vec<usize> = (0..self.tabs.len()).filter(free).collect();
             rest.sort_by_key(|&x| std::cmp::Reverse(self.tabs[x].used));
-            if let Some(&x) = rest.first() {
+            let pick = [i, i.wrapping_sub(1)].into_iter().find(|x| *x < self.tabs.len() && free(x));
+            if let Some(x) = pick.or(rest.first().copied()) {
                 panes.push(x);
             }
         }
@@ -1045,10 +1322,7 @@ impl Browser {
                 keys::K1 | keys::K2 | keys::K3 if ctrl && shift => {
                     return self.set_panes(usize::from(code - keys::K1) + 1);
                 }
-                keys::B if ctrl => {
-                    self.strip_open = !self.strip_open;
-                    return self.layout();
-                }
+                keys::B if ctrl => return self.toggle_vertical(),
                 keys::F6 => {
                     self.focused = (self.focused + 1) % self.panes.len().max(1);
                     self.set_focus(Focus::Page);
@@ -1070,9 +1344,24 @@ impl Browser {
             }
         }
         if self.focus == Focus::Page {
-            if let Some(e) = self.focused_tab().and_then(|i| self.tabs[i].engine.as_mut()) {
-                e.input(Input::Key { code, ch, mods: m, pressed: down, repeat: state == KeyState::Repeated });
-            }
+            let Some(t) = self.focused_tab().map(|i| &mut self.tabs[i]) else { return };
+            let Some(e) = t.engine.as_mut() else { return };
+            let mods = if down {
+                if !t.held.contains(&code) {
+                    t.held.push(code);
+                }
+                m
+            } else if let Some(k) = t.held.iter().position(|&c| c == code) {
+                t.held.remove(k);
+                // A modifier's own release leaves it up.
+                m & !keys::modifier(code)
+            } else {
+                // The release of a key the page never saw go down (a
+                // shortcut's, or one pressed before the page had the
+                // keyboard).
+                return;
+            };
+            e.input(Input::Key { code, ch, mods, pressed: down, repeat: state == KeyState::Repeated });
             return;
         }
         if !down {
@@ -1127,7 +1416,23 @@ impl Browser {
         self.paint_bar();
     }
 
+    /// Switch between the top tab row and the vertical strip.
+    fn toggle_vertical(&mut self) {
+        self.vertical = !self.vertical;
+        self.hover_close = None;
+        self.log.push(if self.vertical { "tabs: vertical strip".into() } else { "tabs: top row".into() });
+        self.layout();
+    }
+
     fn motion(&mut self, x: i32, y: i32) {
+        let close = match self.tab_hit(x, y) {
+            Some(TabHit::Close(i)) if self.page_drag.is_none() => Some(i),
+            _ => None,
+        };
+        if close != self.hover_close {
+            self.hover_close = close;
+            self.paint_tabs();
+        }
         let p = self.page_drag.or_else(|| self.pane_at(x, y));
         if p != self.hover {
             self.leave();
@@ -1151,18 +1456,8 @@ impl Browser {
 
     fn tool_at(&self, x: i32, y: i32) -> Option<Tool> {
         let m = self.m?;
-        TOOLS.into_iter().enumerate().find_map(|(i, t)| m.button(i as i32).contains(x, y).then_some(t))
-    }
-
-    /// The tab strip row under `y`: a tab, or `tabs.len()` for `+`.
-    fn strip_row(&self, x: i32, y: i32) -> Option<usize> {
-        let m = self.m?;
-        let s = self.strip_rect();
-        if !s.contains(x, y) {
-            return None;
-        }
-        let row = (y - s.y - m.pad / 2).div_euclid(m.row());
-        (row >= 0 && (row as usize) <= self.tabs.len()).then_some(row as usize)
+        let y0 = self.bar_y();
+        TOOLS.into_iter().enumerate().find_map(|(i, t)| m.button(y0, i as i32).contains(x, y).then_some(t))
     }
 
     fn button(&mut self, x: i32, y: i32, button: PointerButton, pressed: bool) {
@@ -1190,16 +1485,31 @@ impl Browser {
             }
             return;
         }
-        if let Some(row) = self.strip_row(x, y) {
+        let hit = self.tab_hit(x, y);
+        if !pressed && let Some(was) = self.pressed_tab.take() {
+            // A close button or `+` acts when released over itself.
+            if hit == Some(was) && b == Button::Left {
+                match was {
+                    TabHit::Close(i) => self.close_tab(i),
+                    TabHit::New => {
+                        if self.new_tab(address::START).is_some() {
+                            self.set_focus(Focus::Address);
+                            self.paint_bar();
+                        }
+                    }
+                    TabHit::Tab(_) => {}
+                }
+            }
+            return;
+        }
+        if let Some(hit) = hit {
             if !pressed {
                 return;
             }
-            match (row == self.tabs.len(), b) {
-                (true, Button::Left) => {
-                    self.new_tab(address::START);
-                }
-                (false, Button::Left) => self.show_tab(row),
-                (false, Button::Middle) => self.close_tab(row),
+            match (hit, b) {
+                (TabHit::Tab(i), Button::Left) => self.show_tab(i),
+                (TabHit::Tab(i) | TabHit::Close(i), Button::Middle) => self.close_tab(i),
+                (TabHit::Close(_) | TabHit::New, Button::Left) => self.pressed_tab = Some(hit),
                 _ => {}
             }
             return;
@@ -1210,7 +1520,7 @@ impl Browser {
         let tool = self.tool_at(x, y);
         if pressed {
             self.pressed = tool;
-            if tool.is_none() && self.m.is_some_and(|m| m.field(self.size.0).contains(x, y)) {
+            if tool.is_none() && self.m.is_some_and(|m| m.field(self.bar_y(), self.size.0).contains(x, y)) {
                 self.set_focus(Focus::Address);
                 self.paint_bar();
             }
@@ -1220,8 +1530,7 @@ impl Browser {
             let i = self.focused_tab();
             let (back, forward) = i.map_or((false, false), |i| (self.tabs[i].back, self.tabs[i].forward));
             if tool == Some(Tool::Strip) {
-                self.strip_open = !self.strip_open;
-                return self.layout();
+                return self.toggle_vertical();
             }
             if let Some(e) = i.and_then(|i| self.tabs[i].engine.as_mut()) {
                 match tool {
@@ -1396,12 +1705,16 @@ impl Browser {
     /// Run the engines and take in what changed.
     pub fn pump(&mut self) {
         self.host.spin();
-        for i in 0..self.tabs.len() {
+        // By uid: a notice may open a tab (a new window) or close one.
+        let uids: Vec<u64> = self.tabs.iter().map(|t| t.uid).collect();
+        for uid in uids {
+            let Some(i) = self.tabs.iter().position(|t| t.uid == uid) else { continue };
             let notices = match self.tabs[i].engine.as_mut() {
                 Some(e) => e.pump(),
                 None => continue,
             };
             for n in notices {
+                let Some(i) = self.tabs.iter().position(|t| t.uid == uid) else { break };
                 self.notice(i, n);
             }
         }
@@ -1416,14 +1729,14 @@ impl Browser {
                 if focused {
                     self.sync_bar();
                 }
-                self.paint_strip();
+                self.paint_tabs();
             }
             Notice::Title(t) => {
                 self.tabs[i].title = t.filter(|t| !t.trim().is_empty());
                 if focused {
                     self.sync_bar();
                 }
-                self.paint_strip();
+                self.paint_tabs();
             }
             Notice::Loading(on) => {
                 let t = &mut self.tabs[i];
@@ -1432,7 +1745,7 @@ impl Browser {
                     t.blocked = 0;
                     t.text = None;
                 } else {
-                    let what = logged(&address::display(&t.url, &self.share));
+                    let what = logged_url(&t.url, &self.share);
                     self.log.push(if self.tabs.len() == 1 {
                         format!("loaded {what}")
                     } else {
@@ -1471,13 +1784,26 @@ impl Browser {
                     self.log.push(format!("blocked {host}: {reason}"));
                 }
                 if focused {
-                    self.paint_strip();
+                    self.paint_tabs();
                 }
             }
             Notice::Captured(url) => {
                 if self.capture(i, &url) {
                     self.load(i, SIGNIN);
                 }
+            }
+            Notice::NewWindow => {
+                let engine = self.tabs[i].engine.as_mut().and_then(|e| e.take_new_window());
+                if let Some(e) = engine {
+                    self.adopt(i, e);
+                }
+            }
+            Notice::PopupBlocked => {
+                self.log.push(format!("blocked a popup in tab {}: no click or key in the tab just before", i + 1));
+            }
+            Notice::Closed => {
+                self.log.push(format!("tab {} closed by its page", i + 1));
+                self.close_tab(i);
             }
             Notice::Extract(result) => {
                 let t = &mut self.tabs[i];
@@ -1524,7 +1850,7 @@ impl Browser {
             d.add_screen();
         }
         self.paint_bar();
-        self.paint_strip();
+        self.paint_tabs();
         for p in 0..self.panes.len() {
             self.paint_pane(p);
         }
@@ -1556,27 +1882,30 @@ impl Browser {
         d.add(r);
     }
 
-    fn paint_strip(&mut self) {
+    /// The tab labels: the title, else the address.
+    fn tab_label(&self, i: usize) -> String {
+        let t = &self.tabs[i];
+        match t.shown_title() {
+            n if n.is_empty() => address::display(&t.url, &self.share),
+            n => n,
+        }
+    }
+
+    /// The top tab row or the vertical strip, whichever shows.
+    fn paint_tabs(&mut self) {
         let Some(m) = self.m else { return };
-        let s = self.strip_rect();
+        let area = if self.vertical { self.strip_rect() } else { self.tabs_rect() };
+        if area.w <= 0 || area.h <= 0 {
+            return;
+        }
+        let (rects, plus) = if self.vertical { self.strip_rows() } else { self.top_tabs() };
         let focused = self.focused_tab();
-        let rows: Vec<(String, Color, Option<Color>)> = self
-            .tabs
-            .iter()
-            .enumerate()
-            .map(|(i, t)| {
-                let label = if self.strip_open {
-                    let name = match t.shown_title() {
-                        n if n.is_empty() => address::display(&t.url, &self.share),
-                        n => n,
-                    };
-                    format!("{} {name}", i + 1)
-                } else {
-                    format!("{}", i + 1)
-                };
-                let ink = if t.engine.is_none() { BAR_DIM } else { BAR_INK };
+        let labels: Vec<(String, Color, Option<Color>)> = (0..self.tabs.len())
+            .map(|i| {
+                let label = if self.vertical { format!("{} {}", i + 1, self.tab_label(i)) } else { self.tab_label(i) };
+                let ink = if self.tabs[i].engine.is_none() { BAR_DIM } else { BAR_INK };
                 let bg = if Some(i) == focused {
-                    Some(FIELD_ACTIVE)
+                    Some(if self.vertical { FIELD_ACTIVE } else { BAR })
                 } else if self.panes.contains(&i) {
                     Some(FIELD)
                 } else {
@@ -1586,25 +1915,37 @@ impl Browser {
             })
             .collect();
         let blocked = focused.map_or(0, |i| self.tabs[i].blocked);
+        let hover = self.hover_close;
+        let vertical = self.vertical;
         let (Some(img), Some(d)) = (self.image.as_mut(), self.damage.as_mut()) else { return };
         let mut c = img.canvas();
-        let mut c = c.clipped(s);
-        c.fill(s, STRIP);
+        let mut c = c.clipped(area);
+        c.fill(area, STRIP);
         let fw = m.font.width as i32;
-        let cols = ((s.w - m.pad) / fw).max(1) as usize;
-        let mut y = s.y + m.pad / 2;
-        for (label, ink, bg) in rows.iter().chain(std::iter::once(&("+".to_string(), BAR_INK, None))) {
+        for (i, ((label, ink, bg), (r, x))) in labels.iter().zip(&rects).enumerate() {
             if let Some(bg) = bg {
-                c.fill_rounded(Rect::new(s.x + 2, y, s.w - 4, m.row()), 4, *bg);
+                c.fill_rounded(*r, 4, *bg);
+                if !vertical {
+                    // The focused tab runs into the toolbar below it.
+                    c.fill(Rect::new(r.x, r.bottom() - 4, r.w, 4), *bg);
+                }
             }
+            let room = (x.x - r.x - m.pad / 2).max(0);
+            let cols = (room / fw).max(0) as usize;
             let text: String = label.chars().take(cols).map(|ch| if m.font.has(ch) { ch } else { '?' }).collect();
-            c.text(m.font, s.x + m.pad / 2 + 2, y + m.pad / 2, &text, *ink);
-            y += m.row();
+            let ty = r.y + (r.h - m.font.height as i32) / 2;
+            c.clipped(Rect::new(r.x, r.y, room + m.pad / 2, r.h)).text(m.font, r.x + m.pad / 2, ty, &text, *ink);
+            if hover == Some(i) {
+                c.fill_rounded(*x, x.w / 2, CLOSE_HOVER);
+            }
+            c.glyph(m.font, x.x + (x.w - fw) / 2, x.y + (x.h - m.font.height as i32) / 2, '\u{d7}', BAR_INK);
         }
-        if self.strip_open && blocked > 0 {
-            c.text(m.font, s.x + m.pad / 2 + 2, y + m.pad / 2, &format!("{blocked} blocked"), BAR_DIM);
+        let ty = plus.y + (plus.h - m.font.height as i32) / 2;
+        c.text(m.font, plus.x + (plus.w - fw).max(0) / 2, ty, "+", BAR_INK);
+        if vertical && blocked > 0 {
+            c.text(m.font, area.x + m.pad / 2 + 2, plus.bottom() + m.pad / 2, &format!("{blocked} blocked"), BAR_DIM);
         }
-        d.add(s);
+        d.add(area);
     }
 
     fn paint_bar(&mut self) {
@@ -1614,19 +1955,20 @@ impl Browser {
         let t = self.focused_tab().map(|i| &self.tabs[i]);
         let (back, forward, loading) = t.map_or((false, false, false), |t| (t.back, t.forward, t.loading));
         let error = self.error.clone().or_else(|| t.and_then(|t| t.error.clone()));
+        let y0 = self.bar_y();
         let (Some(img), Some(d)) = (self.image.as_mut(), self.damage.as_mut()) else { return };
         let mut c = img.canvas();
-        let bar = Rect::new(0, 0, w as i32, m.bar);
+        let bar = Rect::new(0, y0, w as i32, m.bar);
         c.fill(bar, BAR);
         let tools = [(ICON_BACK, back), (ICON_FORWARD, forward), (ICON_RELOAD, true), (ICON_STRIP, true)];
         for (i, (icon, on)) in tools.into_iter().enumerate() {
-            let r = m.button(i as i32);
+            let r = m.button(y0, i as i32);
             let icon = if i == 2 && loading { ICON_STOP } else { icon };
             let ink = if on { BAR_INK } else { BAR_DIM };
             let s = m.scale;
             c.mask(r.x + (r.w - 8 * s) / 2, r.y + (r.h - 8 * s) / 2, &icon, s, |ch| (ch == '#').then_some(ink));
         }
-        let field = m.field(w);
+        let field = m.field(y0, w);
         let active = self.focus == Focus::Address;
         c.fill_rounded(field, 4, if active { FIELD_ACTIVE } else { FIELD });
         if active {
@@ -1653,7 +1995,7 @@ impl Browser {
             }
         }
         if loading {
-            c.fill_rounded(m.mark(w), m.mark(w).w / 2, ACCENT);
+            c.fill_rounded(m.mark(y0, w), m.mark(y0, w).w / 2, ACCENT);
         }
         d.add(bar);
     }
@@ -1738,13 +2080,17 @@ mod tests {
         );
         assert_eq!(b.take_log(), ["shown sovereign:start (1 frames)"]);
         assert!(b.settled());
-        // The page is below the toolbar, right of the tab strip.
+        // The page is below the tab row and the toolbar, across the window.
         let img = b.image(WINDOW).expect("image");
         let m = Metrics::new(800);
-        assert_eq!(img.pixel(0, 0), Some(BAR));
-        let x = m.strip_width(true) as u32;
-        assert_eq!(img.pixel(x, m.bar as u32 + 1), Some(rgb(0x2b, 0x4c, 0x9c)), "the test page's band");
-        assert_eq!(img.pixel(1, m.bar as u32 + 1), Some(STRIP));
+        let top = (m.tabs_h() + m.bar) as u32;
+        assert_eq!(img.pixel(1, 1), Some(STRIP), "the tab row");
+        assert_eq!(img.pixel(1, m.tabs_h() as u32 + 1), Some(BAR), "the toolbar");
+        assert_eq!(img.pixel(0, top + 1), Some(rgb(0x2b, 0x4c, 0x9c)), "the test page's band");
+        let (tabs, plus) = b.top_tabs();
+        assert_eq!(tabs.len(), 1);
+        assert!(tabs[0].0.contains(tabs[0].1.x, tabs[0].1.y), "the close button is on its tab");
+        assert!(plus.x >= tabs[0].0.right());
     }
 
     #[test]
@@ -1785,7 +2131,7 @@ mod tests {
         let mut b = opened("sovereign:a");
         done(&mut b);
         let m = Metrics::new(800);
-        let (bar, sx) = (m.bar as u32, m.strip_width(true) as u32);
+        let (bar, sx) = ((m.tabs_h() + m.bar) as u32, 0);
         key(&mut b, 30, 0, Some('a'));
         b.pump();
         let r = done(&mut b);
@@ -1796,7 +2142,7 @@ mod tests {
         }
         type_address(&mut b, "sovereign:b");
         b.pump();
-        let r = m.button(0);
+        let r = m.button(m.tabs_h(), 0);
         for pressed in [true, false] {
             b.handle(Event::Button {
                 id: WINDOW,
@@ -1871,10 +2217,198 @@ mod tests {
         assert_eq!(b.panes().0.len(), 3);
         key(&mut b, keys::K1, mods::CTRL | mods::SHIFT, Some('!'));
         assert_eq!(b.panes().0.len(), 1);
-        // The strip folds.
+        // Ctrl+B: the tabs move to a vertical strip on the left, and back.
         let before = b.content_rect();
         key(&mut b, keys::B, mods::CTRL, Some('b'));
-        assert!(b.content_rect().w > before.w);
+        assert!(b.vertical_tabs());
+        assert!(b.content_rect().w < before.w && b.content_rect().y < before.y);
+        key(&mut b, keys::B, mods::CTRL, Some('b'));
+        assert_eq!(b.content_rect(), before);
+    }
+
+    fn click(b: &mut Browser, button: PointerButton, x: i32, y: i32) {
+        b.handle(Event::Motion { id: WINDOW, x: x as u32, y: y as u32, buttons: 0 }).expect("move");
+        for pressed in [true, false] {
+            b.handle(Event::Button { id: WINDOW, x: x as u32, y: y as u32, button, pressed }).expect("click");
+        }
+    }
+
+    fn mid(r: Rect) -> (i32, i32) {
+        (r.x + r.w / 2, r.y + r.h / 2)
+    }
+
+    #[test]
+    fn tabs_close_with_their_button_and_the_last_closes_the_window() {
+        let mut b = opened("sovereign:t1");
+        settle(&mut b);
+        // `+` opens a tab (on release) with the address bar focused.
+        let (_, plus) = b.top_tabs();
+        let (x, y) = mid(plus);
+        click(&mut b, PointerButton::Left, x, y);
+        assert_eq!(b.tabs().len(), 2);
+        assert_eq!(b.focus(), Focus::Address);
+        type_address(&mut b, "sovereign:t2");
+        b.new_tab("sovereign:t3");
+        settle(&mut b);
+        assert_eq!(b.panes(), (&[2][..], 0));
+        // A press on a close button that ends elsewhere closes nothing.
+        let (tabs, _) = b.top_tabs();
+        let (x, y) = mid(tabs[1].1);
+        b.handle(Event::Button { id: WINDOW, x: x as u32, y: y as u32, button: PointerButton::Left, pressed: true })
+            .expect("press");
+        b.handle(Event::Button { id: WINDOW, x: 5, y: 300, button: PointerButton::Left, pressed: false })
+            .expect("release");
+        assert_eq!(b.tabs().len(), 3);
+        // Its `×` closes tab 2; the shown tab 3 stays shown.
+        click(&mut b, PointerButton::Left, x, y);
+        assert_eq!(b.tabs().len(), 2);
+        assert!(b.take_log().contains(&"tab 2 closed".to_string()));
+        assert_eq!(b.address(), "sovereign:t3");
+        // Closing the shown tab shows its left neighbour (none to its right).
+        key(&mut b, keys::W, mods::CTRL, Some('w'));
+        settle(&mut b);
+        assert_eq!(b.address(), "sovereign:t1");
+        assert!(!b.closed());
+        // The last tab: Ctrl+W closes the window (Edge, Chrome).
+        b.take_requests();
+        key(&mut b, keys::W, mods::CTRL, Some('w'));
+        assert!(b.closed());
+        assert!(b.take_requests().contains(&Request::Destroy { id: WINDOW }));
+        assert!(b.take_log().contains(&"closing the window: the last tab was closed".to_string()));
+        // A middle click on a tab closes it too, and its last `×` the window.
+        let mut b = opened("sovereign:a");
+        b.new_tab("sovereign:b");
+        settle(&mut b);
+        let (tabs, _) = b.top_tabs();
+        let (x, y) = mid(tabs[0].0);
+        click(&mut b, PointerButton::Middle, x, y);
+        assert_eq!(b.tabs().len(), 1);
+        let (tabs, _) = b.top_tabs();
+        let (x, y) = mid(tabs[0].1);
+        click(&mut b, PointerButton::Left, x, y);
+        assert!(b.closed());
+    }
+
+    #[test]
+    fn the_vertical_strip_has_close_buttons_too() {
+        let mut b = opened("sovereign:a");
+        b.new_tab("sovereign:b");
+        settle(&mut b);
+        key(&mut b, keys::B, mods::CTRL, Some('b'));
+        settle(&mut b);
+        let (rows, plus) = b.strip_rows();
+        assert_eq!(b.tab_hit(mid(rows[0].0).0 - rows[0].0.w / 3, mid(rows[0].0).1), Some(TabHit::Tab(0)));
+        assert_eq!(b.tab_hit(mid(plus).0, mid(plus).1), Some(TabHit::New));
+        let (x, y) = mid(rows[0].1);
+        click(&mut b, PointerButton::Left, x, y);
+        assert_eq!(b.tabs().len(), 1);
+        assert_eq!(b.address(), "sovereign:b");
+    }
+
+    #[test]
+    fn new_windows_open_as_tabs_after_their_opener() {
+        let mut b = opened("sovereign:a");
+        b.new_tab("sovereign:b");
+        settle(&mut b);
+        // Show tab 1 and click its box 3: a window opens as tab 2.
+        key(&mut b, keys::TAB, mods::CTRL, None);
+        settle(&mut b);
+        b.take_log();
+        let area = b.pane_rect(0);
+        let mut probe = crate::test_engine::TestEngine::new();
+        probe.resize(area.w as u32, area.h as u32);
+        let (x, y) = mid(probe.boxes()[2]);
+        click(&mut b, PointerButton::Left, area.x + x, area.y + y);
+        settle(&mut b);
+        let log = b.take_log();
+        assert!(log.contains(&"tab 2 opened by tab 1".to_string()), "{log:?}");
+        assert_eq!(b.tabs().len(), 3);
+        assert!(b.address().ends_with("/a.html#opened"), "{}", b.address());
+        assert_eq!(b.panes(), (&[1][..], 0));
+        assert_eq!(b.focus(), Focus::Page);
+        // The page closes its own window: the tab goes.
+        let (x, y) = mid(probe.boxes()[5]);
+        click(&mut b, PointerButton::Left, area.x + x, area.y + y);
+        settle(&mut b);
+        assert!(b.take_log().contains(&"tab 2 closed by its page".to_string()));
+        assert_eq!(b.tabs().len(), 2);
+    }
+
+    /// The 9800X3D's dead links: Ctrl went down in the page, the shortcut
+    /// took the keyboard away (Ctrl+L) or closed the tab (Ctrl+W), and the
+    /// page never saw Ctrl go up, so every later click was a Ctrl+click
+    /// (a new window, which v0.3.0 refused). Now the page is told every
+    /// key it saw go down is up when it loses the keyboard, and a release
+    /// it never saw go down does not reach it.
+    #[test]
+    fn shortcuts_leave_no_modifier_down_in_the_page() {
+        const LEFTCTRL: u16 = 29;
+        let ev = |b: &mut Browser, code, state, m| {
+            b.handle(Event::Key { id: WINDOW, code, state, mods: m, ch: None }).expect("key");
+        };
+        let chord = |b: &mut Browser, code| {
+            ev(b, LEFTCTRL, KeyState::Pressed, mods::CTRL);
+            ev(b, code, KeyState::Pressed, mods::CTRL);
+            ev(b, code, KeyState::Released, mods::CTRL);
+            // As the compositor sends it: Ctrl's own release still says Ctrl.
+            ev(b, LEFTCTRL, KeyState::Released, mods::CTRL);
+        };
+        let mut b = opened("sovereign:a");
+        settle(&mut b);
+        let area = b.pane_rect(0);
+        let mut probe = crate::test_engine::TestEngine::new();
+        probe.resize(area.w as u32, area.h as u32);
+        let (x, y) = mid(probe.boxes()[0]);
+        let box1 = |b: &mut Browser| {
+            b.take_log();
+            click(b, PointerButton::Left, area.x + x, area.y + y);
+            settle(b);
+            b.take_log().iter().any(|l| l.contains("opened by"))
+        };
+        assert!(!box1(&mut b), "a plain click opens nothing");
+        // Ctrl+L, then a click back on the page (which takes the keyboard).
+        chord(&mut b, keys::L);
+        assert_eq!(b.focus(), Focus::Address);
+        assert!(!box1(&mut b), "Ctrl+L left Ctrl down in the page");
+        assert_eq!(b.focus(), Focus::Page);
+        // Ctrl+W closes tab 2; tab 1 is not left with Ctrl down either.
+        b.new_tab("sovereign:b");
+        settle(&mut b);
+        b.set_focus(Focus::Page);
+        chord(&mut b, keys::W);
+        assert_eq!(b.tabs().len(), 1);
+        assert!(!box1(&mut b), "Ctrl+W left Ctrl down in the page");
+        // Ctrl held over a click is a Ctrl+click: a new tab, as elsewhere.
+        ev(&mut b, LEFTCTRL, KeyState::Pressed, mods::CTRL);
+        assert!(box1(&mut b), "Ctrl+click");
+        assert_eq!(b.tabs().len(), 2);
+        // The new tab has the keyboard now; tab 1 was told Ctrl is up.
+        ev(&mut b, LEFTCTRL, KeyState::Released, mods::CTRL);
+        b.show_tab(0);
+        settle(&mut b);
+        b.set_focus(Focus::Page);
+        assert!(!box1(&mut b), "tab 1 kept Ctrl down");
+        // Ctrl pressed and released in the page: its release says no Ctrl.
+        ev(&mut b, LEFTCTRL, KeyState::Pressed, mods::CTRL);
+        ev(&mut b, LEFTCTRL, KeyState::Released, mods::CTRL);
+        assert!(!box1(&mut b), "Ctrl's own release left Ctrl down");
+    }
+
+    #[test]
+    fn a_burst_of_configures_resizes_once_keeping_the_old_frame() {
+        let mut b = opened("sovereign:start");
+        settle(&mut b);
+        let top = b.content_rect().y;
+        let before = b.image(WINDOW).expect("image").pixel(5, top as u32 + 5);
+        for (i, w) in [700, 720, 760].into_iter().enumerate() {
+            b.handle(Event::Configure { id: WINDOW, serial: i as u32 + 1, width: w, height: 500 }).expect("configure");
+        }
+        let r = b.take_requests();
+        let attached: Vec<_> = r.iter().filter(|r| matches!(r, Request::Attach { .. })).collect();
+        assert_eq!(attached, [&Request::Attach { id: WINDOW, width: 760, height: 500, stride: 760 }]);
+        assert_eq!(b.take_log().iter().filter(|l| l.starts_with("resized to")).count(), 1);
+        // The frame of the new size shows the old page where it fits.
+        assert_eq!(b.image(WINDOW).expect("image").pixel(5, top as u32 + 5), before);
     }
 
     #[test]
@@ -1889,7 +2423,10 @@ mod tests {
         let log = b.take_log();
         assert!(log.contains(&"load http://127.0.0.1:8085/?...".to_string()), "{log:?}");
         assert!(!log.iter().any(|l| l.contains("captured")), "{log:?}");
-        assert!(!log.iter().any(|l| l.contains("0Ab") || l.contains("st8")), "neither code nor state is logged: {log:?}");
+        assert!(
+            !log.iter().any(|l| l.contains("0Ab") || l.contains("st8")),
+            "neither code nor state is logged: {log:?}"
+        );
         // Sovereign AI opens its sign-in page: that tab keeps the redirect
         // carrying the page's state, and only that one.
         b.call(1, Call::Open { url: "https://accounts.example/auth?client_id=c&state=st8".into(), new_tab: true });

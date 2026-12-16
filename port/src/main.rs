@@ -15,7 +15,10 @@
 //!     render the window a desktop of that size would show, without a
 //!     compositor, write it as a PPM and print its SHA-256; each STEP runs
 //!     once every pane's page has been shown: an ADDRESS is typed into the
-//!     address bar, +ADDRESS opens it in a new tab, @panes=N shows N panes
+//!     address bar, +ADDRESS opens it in a new tab, @panes=N shows N panes,
+//!     @click=X,Y clicks the focused page at X,Y, @close=N clicks tab N's
+//!     close button, @size=WxH resizes the window, @ctrl=K presses Ctrl+K
+//!     (the clicks are logged in window coordinates)
 //! OPTIONS: --engine servo|test   --ca FILE (extra trusted CAs, PEM)   --hosts FILE
 //! ```
 //!
@@ -55,7 +58,8 @@ macro_rules! log {
 const USAGE: &str = "usage: sovereign-browser [--engine servo|test] [--ca FILE] [--hosts FILE] [ADDRESS | --open URL]
        sovereign-browser --headless --out FILE.ppm [--screen WxH] [--engine servo|test] [--ca FILE] [--hosts FILE] [ADDRESS [STEP...]]
          (each STEP runs once every pane's page has been shown: ADDRESS typed into the address bar,
-          +ADDRESS in a new tab, @panes=N for N panes)";
+          +ADDRESS in a new tab, @panes=N for N panes, @click=X,Y on the page, @close=N on tab N's ×,
+          @size=WxH for the window, @ctrl=K for Ctrl+K)";
 
 #[derive(Debug, Default)]
 struct Args {
@@ -129,8 +133,9 @@ fn servo_host(a: &Args, waker: &app::Waker) -> ServoHost {
     prefs.network_http_proxy_uri = String::new();
     prefs.network_https_proxy_uri = String::new();
     prefs.network_use_webpki_roots = true;
-    // WebAssembly needs fault handlers Aetherion does not run yet
-    // (ZeroAetherion/Aetherion#19): a trap would kill the browser.
+    // WebAssembly stays off until a run on Aetherion shows its traps reach
+    // SpiderMonkey's handlers (the kernel runs fault handlers since v3.4.0,
+    // ZeroAetherion/Aetherion#19, but no guest test covers WebAssembly yet).
     prefs.js_wasm_enabled = false;
     let opts = Opts { certificate_path: a.ca.clone(), host_file: a.hosts.clone().map(Into::into), ..Opts::default() };
     let servo = ServoBuilder::default()

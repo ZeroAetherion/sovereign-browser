@@ -15,15 +15,24 @@
 //! address loads only as the top-level page, never embedded in or posted
 //! to by a web page ([`filter::loopback`]); and the browser's filter
 //! cancels ads and trackers ([`filter::verdict`]).
+//!
+//! A page's request for a new window (`target="_blank"`, `window.open`)
+//! becomes Servo's auxiliary `WebView`, so the new page keeps
+//! `window.opener` (a sign-in popup reports back through it); the shell
+//! adopts it as a tab ([`WebEngine::take_new_window`]). As browsers block
+//! popups nobody asked for, one is allowed only within [`POPUP_GRACE`] of a
+//! click or key in the tab, and each click or key allows one.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use dpi::PhysicalSize;
 use paint_api::rendering_context::RenderingContext;
 use servo::{
-    ConsoleLogLevel, EventLoopWaker, InputEvent, JSValue, KeyboardEvent, LoadStatus, MouseButton, MouseButtonAction,
+    ConsoleLogLevel, CreateNewWebViewRequest, EventLoopWaker, InputEvent, JSValue, KeyboardEvent, LoadStatus,
+    MouseButton, MouseButtonAction,
     MouseButtonEvent, MouseLeftViewportEvent, MouseMoveEvent, NavigationRequest, Servo, WebResourceLoad,
     WebResourceResponse, WebView, WebViewBuilder, WebViewDelegate, WheelDelta, WheelEvent, WheelMode,
 };
@@ -40,6 +49,12 @@ use crate::swgl_context::SwglRenderingContext;
 
 /// Pixels per wheel detent.
 const LINE: f64 = 48.0;
+/// How long after a click or key in a tab its page may open a window (as
+/// a browser's transient user activation).
+pub const POPUP_GRACE: Duration = Duration::from_secs(5);
+
+/// A window a page opened, until the shell takes it.
+type Opened = (Rc<SwglRenderingContext>, Rc<Delegate>, WebView, (u32, u32));
 
 /// Wakes the shell's loop from Servo's threads.
 #[derive(Clone)]
@@ -77,6 +92,12 @@ struct Delegate {
     page: RefCell<Option<String>>,
     /// The `state` of the sign-in Sovereign AI started in this tab.
     signin: RefCell<Option<String>>,
+    /// The page area's size (a new window starts at it).
+    size: Cell<(u32, u32)>,
+    /// The last click or key in the tab that has not opened a window yet.
+    activated: Cell<Option<Instant>>,
+    /// A window the page opened.
+    opened: RefCell<Option<Opened>>,
 }
 
 impl Delegate {
@@ -188,6 +209,30 @@ impl WebViewDelegate for Delegate {
     fn show_console_message(&self, _webview: WebView, level: ConsoleLogLevel, message: String) {
         self.notices.borrow_mut().push(Notice::Console(format!("{level:?}: {message}")));
     }
+
+    fn request_create_new(&self, _parent: WebView, request: CreateNewWebViewRequest) {
+        let asked = self.activated.get().is_some_and(|t| t.elapsed() < POPUP_GRACE);
+        if !asked || self.opened.borrow().is_some() {
+            // Dropping the request refuses it: `window.open` gives null.
+            self.notices.borrow_mut().push(Notice::PopupBlocked);
+            return;
+        }
+        // One window per click or key.
+        self.activated.set(None);
+        let size = self.size.get();
+        let ctx = Rc::new(SwglRenderingContext::new(PhysicalSize::new(size.0, size.1)));
+        let delegate = Rc::new(Delegate { size: Cell::new(size), ..Delegate::default() });
+        // An auxiliary WebView: the opener's script keeps its handle and
+        // the new page its `window.opener`. Hidden until the shell shows it.
+        let webview = request.builder(ctx.clone()).delegate(delegate.clone()).build();
+        webview.hide();
+        *self.opened.borrow_mut() = Some((ctx, delegate, webview, size));
+        self.notices.borrow_mut().push(Notice::NewWindow);
+    }
+
+    fn notify_closed(&self, _webview: WebView) {
+        self.notices.borrow_mut().push(Notice::Closed);
+    }
 }
 
 /// One Servo for every tab.
@@ -271,6 +316,7 @@ impl WebEngine for ServoEngine {
 
     fn resize(&mut self, width: u32, height: u32) {
         self.size = (width.max(1), height.max(1));
+        self.delegate.size.set(self.size);
         let size = PhysicalSize::new(self.size.0, self.size.1);
         match &self.webview {
             Some(w) => w.resize(size),
@@ -360,6 +406,9 @@ impl WebEngine for ServoEngine {
     }
 
     fn input(&mut self, input: Input) {
+        if matches!(input, Input::Key { pressed: true, repeat: false, .. } | Input::Button { pressed: true, .. }) {
+            self.delegate.activated.set(Some(Instant::now()));
+        }
         match input {
             Input::Key { code, ch, mods, pressed, repeat } => {
                 let ev = KeyboardEvent::new_without_event(
@@ -435,6 +484,22 @@ impl WebEngine for ServoEngine {
 
     fn busy(&self) -> bool {
         self.loading || self.pending.is_some() || self.delegate.animating.get()
+    }
+
+    fn take_new_window(&mut self) -> Option<Box<dyn WebEngine>> {
+        let (ctx, delegate, webview, size) = self.delegate.opened.borrow_mut().take()?;
+        Some(Box::new(ServoEngine {
+            servo: self.servo.clone(),
+            ctx,
+            delegate,
+            webview: Some(webview),
+            size,
+            pointer: DevicePoint::new(0.0, 0.0),
+            loading: true,
+            pending: None,
+            visible: false,
+            debug: self.debug,
+        }))
     }
 }
 

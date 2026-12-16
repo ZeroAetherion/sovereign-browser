@@ -113,6 +113,14 @@ pub enum Notice {
     Captured(String),
     /// The answer to [`WebEngine::extract`].
     Extract(Result<Page, String>),
+    /// The page opened a new window (`target="_blank"`, `window.open`):
+    /// its engine waits in [`WebEngine::take_new_window`].
+    NewWindow,
+    /// The page asked for a new window without a click or key in the tab
+    /// shortly before: refused.
+    PopupBlocked,
+    /// The page closed its own window (`window.close()`).
+    Closed,
 }
 
 /// What a page shows, as text ([`WebEngine::extract`]). All of it is
@@ -189,6 +197,11 @@ pub trait WebEngine {
     /// Whether it wants to be pumped again soon even without a wake-up
     /// (loading, animating).
     fn busy(&self) -> bool;
+    /// The engine of a new window this page opened ([`Notice::NewWindow`]):
+    /// already loading, `window.opener` kept.
+    fn take_new_window(&mut self) -> Option<Box<dyn WebEngine>> {
+        None
+    }
 }
 
 /// Makes an engine per tab and runs what they share.

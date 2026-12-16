@@ -10,7 +10,9 @@
 //! URL, title, history, `Loading(false)` and a frame), input changes the
 //! page (typed text, click marks, wheel scrolling, the hovered box),
 //! history works, and [`WebEngine::extract`] answers with the page's text.
-//! [`TestHost`] makes one per tab.
+//! A click on box 3 opens a new window on the page's address + `#opened`
+//! (as `target="_blank"` would), one on box 6 closes the page's window (as
+//! `window.close()`). [`TestHost`] makes one per tab.
 
 use sovereign_gfx::color::{Color, rgb};
 use sovereign_gfx::{Font, Image, Rect};
@@ -72,6 +74,11 @@ pub struct TestEngine {
     focused: bool,
     dirty: bool,
     notices: Vec<Notice>,
+    /// A new window the page opened, waiting for the shell.
+    opened: Option<Box<TestEngine>>,
+    /// The modifiers of the last key event, as a Servo document keeps
+    /// them: a click while they hold Ctrl is a Ctrl+click.
+    modifiers: u8,
 }
 
 impl Default for TestEngine {
@@ -96,6 +103,8 @@ impl TestEngine {
             focused: false,
             dirty: false,
             notices: Vec::new(),
+            opened: None,
+            modifiers: 0,
         }
     }
 
@@ -114,7 +123,7 @@ impl TestEngine {
     }
 
     /// The boxes' rectangles (page coordinates, before scrolling).
-    fn boxes(&self) -> [Rect; 6] {
+    pub fn boxes(&self) -> [Rect; 6] {
         let f = self.font();
         let top = 3 * f.height as i32 + 24;
         let w = ((self.width as i32 - 4 * 16) / 3).max(8);
@@ -250,6 +259,9 @@ impl WebEngine for TestEngine {
     }
 
     fn input(&mut self, input: Input) {
+        if let Input::Key { mods: m, .. } = input {
+            self.modifiers = m;
+        }
         match input {
             Input::Key { code, ch, mods: m, pressed: true, .. } if m & (mods::CTRL | mods::ALT | mods::META) == 0 => {
                 if code == BACKSPACE {
@@ -277,6 +289,18 @@ impl WebEngine for TestEngine {
                 }
                 self.marks.push((x, y + self.scroll));
                 self.dirty = true;
+                let ctrl = self.modifiers & mods::CTRL != 0;
+                match (self.box_at(x, y), self.url().map(str::to_string)) {
+                    // Box 3 opens a window; so does a Ctrl+click on any box.
+                    (Some(i), Some(url)) if i == 2 || ctrl => {
+                        let mut e = TestEngine::new();
+                        e.start_load(format!("{url}#opened"));
+                        self.opened = Some(Box::new(e));
+                        self.notices.push(Notice::NewWindow);
+                    }
+                    (Some(5), Some(_)) => self.notices.push(Notice::Closed),
+                    _ => {}
+                }
             }
             Input::Scroll { delta, .. } => {
                 let max = (self.page_height() - self.height as i32).max(0);
@@ -318,6 +342,10 @@ impl WebEngine for TestEngine {
 
     fn busy(&self) -> bool {
         self.pending.is_some()
+    }
+
+    fn take_new_window(&mut self) -> Option<Box<dyn WebEngine>> {
+        self.opened.take().map(|e| e as Box<dyn WebEngine>)
     }
 }
 
@@ -368,6 +396,17 @@ mod tests {
         let b = e.boxes()[1];
         e.input(Input::Move { x: b.x + 1, y: b.y + 1 });
         assert_eq!(e.pump().first(), Some(&Notice::Status(Some("box 2".into()))));
+        // Box 3 opens a window, box 6 closes this one.
+        let b = e.boxes()[2];
+        e.input(Input::Button { x: b.x + 1, y: b.y + 1, button: Button::Left, pressed: true });
+        assert!(e.pump().contains(&Notice::NewWindow));
+        let mut w = e.take_new_window().expect("the new window");
+        assert!(e.take_new_window().is_none());
+        w.resize(64, 64);
+        assert!(w.pump().contains(&Notice::Url("sovereign:test#opened".into())));
+        let b = e.boxes()[5];
+        e.input(Input::Button { x: b.x + 1, y: b.y + 1, button: Button::Left, pressed: true });
+        assert!(e.pump().contains(&Notice::Closed));
     }
 
     #[test]

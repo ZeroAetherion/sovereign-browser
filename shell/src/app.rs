@@ -207,11 +207,7 @@ pub fn run_desktop(
                 b.handle(ev)?;
             }
             if b.closed() {
-                for line in b.take_log() {
-                    log!("{line}");
-                }
-                log!("window closed");
-                return Ok(());
+                return close(&mut conn, &mut b);
             }
         }
         if ready.contains(&BUS)
@@ -231,8 +227,24 @@ pub fn run_desktop(
         for line in b.take_log() {
             log!("{line}");
         }
+        if b.closed() {
+            // Its last tab closed (a key, a close button, the page).
+            return close(&mut conn, &mut b);
+        }
         flush(&mut conn, &mut b)?;
     }
+}
+
+/// The window closed (by the compositor, or the browser's own `Destroy`,
+/// sent here): log and end.
+fn close(conn: &mut Connection, b: &mut Browser) -> Result<(), String> {
+    // A compositor that already closed the window may be gone too.
+    let _ = flush(conn, b);
+    for line in b.take_log() {
+        log!("{line}");
+    }
+    log!("window closed");
+    Ok(())
 }
 
 /// What [`run_headless`] rendered.
@@ -255,10 +267,30 @@ pub enum Step {
     NewTab(String),
     /// Show this many panes (`@panes=N`).
     Panes(usize),
+    /// A left click at page coordinates of the focused pane (`@click=X,Y`).
+    Click(i32, i32),
+    /// A left click on tab N's close button (`@close=N`, 1-based).
+    Close(usize),
+    /// The window configured to this content size, as the compositor does
+    /// when it is maximized or its frame dragged (`@size=WxH`).
+    Size(u32, u32),
+    /// Ctrl and a letter (`@ctrl=w`).
+    Ctrl(char),
+}
+
+/// Linux key codes of the letters (US layout), `a` first.
+const LETTERS: [u16; 26] =
+    [30, 48, 46, 32, 18, 33, 34, 35, 23, 36, 37, 38, 50, 49, 24, 25, 16, 19, 31, 20, 22, 47, 17, 45, 21, 44];
+
+fn pair<T: std::str::FromStr>(s: &str, sep: char, what: &str) -> Result<(T, T), String> {
+    let bad = || format!("{s}: {what}");
+    let (a, b) = s.split_once(sep).ok_or_else(bad)?;
+    Ok((a.parse().map_err(|_| bad())?, b.parse().map_err(|_| bad())?))
 }
 
 impl Step {
-    /// `+ADDRESS`, `@panes=N` or an address.
+    /// `+ADDRESS`, `@panes=N`, `@click=X,Y`, `@close=N`, `@size=WxH`,
+    /// `@ctrl=K` or an address.
     pub fn parse(s: &str) -> Result<Self, String> {
         if let Some(a) = s.strip_prefix('+') {
             return Ok(Self::NewTab(a.to_string()));
@@ -271,6 +303,32 @@ impl Step {
                 .map(Self::Panes)
                 .ok_or(format!("{s}: 1 to {} panes", crate::browser::MAX_PANES));
         }
+        if let Some(xy) = s.strip_prefix("@click=") {
+            let (x, y) = pair(xy, ',', "X,Y in page pixels")?;
+            return Ok(Self::Click(x, y));
+        }
+        if let Some(n) = s.strip_prefix("@close=") {
+            return n
+                .parse()
+                .ok()
+                .filter(|n| (1..=crate::browser::MAX_TABS).contains(n))
+                .map(Self::Close)
+                .ok_or(format!("{s}: a tab, 1 to {}", crate::browser::MAX_TABS));
+        }
+        if let Some(wh) = s.strip_prefix("@size=") {
+            let (w, h) = pair(wh, 'x', "WIDTHxHEIGHT")?;
+            let (mw, mh) = crate::browser::MIN_SIZE;
+            if w < mw || h < mh || w > 8192 || h > 8192 {
+                return Err(format!("{s}: at least {mw}x{mh}"));
+            }
+            return Ok(Self::Size(w, h));
+        }
+        if let Some(k) = s.strip_prefix("@ctrl=") {
+            return match k.as_bytes() {
+                [c @ b'a'..=b'z'] => Ok(Self::Ctrl(char::from(*c))),
+                _ => Err(format!("{s}: one letter")),
+            };
+        }
         if s.starts_with('@') {
             return Err(format!("unknown step {s}"));
         }
@@ -281,9 +339,13 @@ impl Step {
 /// Render a script in a window as the desktop on a `screen` would open
 /// it, without a compositor: the first address opens the window, each next
 /// step ([`Step::parse`]: an address typed into the address bar, `+ADDRESS`
-/// in a new tab, `@panes=N`) runs once every pane's page has been shown;
+/// in a new tab, `@panes=N`, a click on the page or on a tab's close
+/// button, a new window size, Ctrl and a letter) runs once every pane's
+/// page has been shown and the window has changed since the step before;
 /// the result is the window when the last step's pages have been shown and
-/// no new frame came for `quiet` (at most `timeout` in all).
+/// no new frame came for `quiet` (at most `timeout` in all). The clicks are
+/// logged in window coordinates, so a test can make the same ones on a
+/// desktop.
 pub fn run_headless(
     host: Box<dyn EngineHost>,
     wake: Option<&WakeSource>,
@@ -305,6 +367,9 @@ pub fn run_headless(
     b.handle(Event::Focus { id: WINDOW, focused: true })?;
     let mut last_change = Instant::now();
     let mut title = String::new();
+    // A step's effect shows in a commit; until one comes, the step before
+    // has not finished.
+    let mut changed = true;
     loop {
         b.tick(u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX));
         b.pump();
@@ -312,6 +377,7 @@ pub fn run_headless(
             match r {
                 Request::Commit { serial, .. } => {
                     last_change = Instant::now();
+                    changed = true;
                     b.handle(Event::Done { id: WINDOW, serial })?;
                 }
                 Request::SetTitle { title: t, .. } => title = t,
@@ -326,15 +392,43 @@ pub fn run_headless(
             log.push(line);
         }
         let now = Instant::now();
-        if b.settled() && now.duration_since(last_change) >= quiet {
+        if changed && b.settled() && now.duration_since(last_change) >= quiet {
             match steps.next() {
                 Some(Step::Go(a)) => b.go(&a),
                 Some(Step::NewTab(a)) => {
                     b.new_tab(&a).ok_or("too many tabs")?;
                 }
                 Some(Step::Panes(n)) => b.set_panes(n),
+                Some(Step::Click(x, y)) => {
+                    let (wx, wy) = b.page_point(x, y).ok_or(format!("@click={x},{y}: not on the page"))?;
+                    click(&mut b, wx, wy)?;
+                    log.push(format!("clicked the page at {x},{y} (window {wx},{wy})"));
+                }
+                Some(Step::Close(n)) => {
+                    let (wx, wy) = b.close_button(n - 1).ok_or(format!("@close={n}: no tab {n}"))?;
+                    click(&mut b, wx, wy)?;
+                    log.push(format!("clicked the close button of tab {n} (window {wx},{wy})"));
+                }
+                Some(Step::Size(w, h)) => b.handle(Event::Configure { id: WINDOW, serial: 0, width: w, height: h })?,
+                Some(Step::Ctrl(c)) => {
+                    let code = LETTERS[usize::from(c as u8 - b'a')];
+                    for state in [sovereign_wire::KeyState::Pressed, sovereign_wire::KeyState::Released] {
+                        b.handle(Event::Key {
+                            id: WINDOW,
+                            code,
+                            state,
+                            mods: sovereign_wire::mods::CTRL,
+                            ch: Some(c),
+                        })?;
+                    }
+                }
                 None => break,
             }
+            if b.closed() {
+                return Err(format!("the window closed; log:\n{}", log.join("\n")));
+            }
+            changed = false;
+            last_change = Instant::now();
             continue;
         }
         if now > deadline {
@@ -347,6 +441,18 @@ pub fn run_headless(
     }
     let image = b.image(WINDOW).ok_or("no window")?.clone();
     Ok(Shot { image, title, log })
+}
+
+/// A left click at window coordinates `x`, `y`, after the pointer moved
+/// there.
+fn click(b: &mut Browser, x: i32, y: i32) -> Result<(), String> {
+    use sovereign_wire::PointerButton;
+    let (x, y) = (u32::try_from(x).map_err(|_| "off the window")?, u32::try_from(y).map_err(|_| "off the window")?);
+    b.handle(Event::Motion { id: WINDOW, x, y, buttons: 0 })?;
+    for pressed in [true, false] {
+        b.handle(Event::Button { id: WINDOW, x, y, button: PointerButton::Left, pressed })?;
+    }
+    Ok(())
 }
 
 /// `img` as a binary PPM (P6).
@@ -398,6 +504,26 @@ mod tests {
         assert!(render(&["sovereign:start", "@panes=4"]).is_err());
         assert_eq!(Step::parse("@panes=3"), Ok(Step::Panes(3)));
         assert!(Step::parse("@nope").is_err());
+        assert_eq!(Step::parse("@click=10,20"), Ok(Step::Click(10, 20)));
+        assert_eq!(Step::parse("@close=2"), Ok(Step::Close(2)));
+        assert_eq!(Step::parse("@size=800x600"), Ok(Step::Size(800, 600)));
+        assert_eq!(Step::parse("@ctrl=w"), Ok(Step::Ctrl('w')));
+        for bad in ["@click=1", "@close=0", "@close=13", "@size=10x10", "@ctrl=W", "@ctrl=ab"] {
+            assert!(Step::parse(bad).is_err(), "{bad}");
+        }
+        // A click on the page's box 3 opens a tab (a new window); its close
+        // button closes it again; a new size; Ctrl+B moves the tabs.
+        let e = render(&["sovereign:start", "@click=800,100"]).expect("click");
+        assert!(e.log.iter().any(|l| l == "tab 2 opened by tab 1"), "{:?}", e.log);
+        assert!(e.log.iter().any(|l| l.starts_with("clicked the page at 800,100 (window ")), "{:?}", e.log);
+        let f = render(&["sovereign:start", "@click=800,100", "@close=2"]).expect("close");
+        assert!(f.log.iter().any(|l| l == "tab 2 closed"), "{:?}", f.log);
+        assert_ne!(f.image.pixels(), e.image.pixels(), "one tab again");
+        let g = render(&["sovereign:start", "@size=900x500"]).expect("size");
+        assert_eq!((g.image.width(), g.image.height()), (900, 500));
+        let v = render(&["sovereign:start", "@ctrl=b"]).expect("ctrl+b");
+        assert!(v.log.iter().any(|l| l == "tabs: vertical strip"), "{:?}", v.log);
+        assert!(render(&["sovereign:start", "@ctrl=w"]).is_err(), "the window closed");
         let p = ppm(&a.image);
         assert!(p.starts_with(b"P6\n1024 640\n255\n"));
         assert_eq!(sha256_hex(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
