@@ -904,7 +904,7 @@ dependencies = [
 [[package]]
 name = "sovereign-bridge"
 version = "0.1.0"
-source = "git+https://github.com/ZeroAetherion/Sovereign-OS?rev=e0abb701223ae6608f25cce843d3ddc2402982c4#e0abb701223ae6608f25cce843d3ddc2402982c4"
+source = "git+https://github.com/ZeroAetherion/Sovereign-OS?rev=cf6ed7859d1b06010395b420fe482fbb73fc8af8#cf6ed7859d1b06010395b420fe482fbb73fc8af8"
 dependencies = [
  "sovereign-sdk",
 ]
@@ -926,7 +926,7 @@ dependencies = [
 [[package]]
 name = "sovereign-client"
 version = "0.1.0"
-source = "git+https://github.com/ZeroAetherion/Sovereign-OS?rev=e0abb701223ae6608f25cce843d3ddc2402982c4#e0abb701223ae6608f25cce843d3ddc2402982c4"
+source = "git+https://github.com/ZeroAetherion/Sovereign-OS?rev=cf6ed7859d1b06010395b420fe482fbb73fc8af8#cf6ed7859d1b06010395b420fe482fbb73fc8af8"
 dependencies = [
  "sovereign-gfx",
  "sovereign-sdk",
@@ -936,12 +936,12 @@ dependencies = [
 [[package]]
 name = "sovereign-gfx"
 version = "0.1.0"
-source = "git+https://github.com/ZeroAetherion/Sovereign-OS?rev=e0abb701223ae6608f25cce843d3ddc2402982c4#e0abb701223ae6608f25cce843d3ddc2402982c4"
+source = "git+https://github.com/ZeroAetherion/Sovereign-OS?rev=cf6ed7859d1b06010395b420fe482fbb73fc8af8#cf6ed7859d1b06010395b420fe482fbb73fc8af8"
 
 [[package]]
 name = "sovereign-net"
 version = "0.1.0"
-source = "git+https://github.com/ZeroAetherion/Sovereign-OS?rev=e0abb701223ae6608f25cce843d3ddc2402982c4#e0abb701223ae6608f25cce843d3ddc2402982c4"
+source = "git+https://github.com/ZeroAetherion/Sovereign-OS?rev=cf6ed7859d1b06010395b420fe482fbb73fc8af8#cf6ed7859d1b06010395b420fe482fbb73fc8af8"
 dependencies = [
  "rustls",
  "rustls-rustcrypto",
@@ -952,7 +952,7 @@ dependencies = [
 [[package]]
 name = "sovereign-sdk"
 version = "0.1.0"
-source = "git+https://github.com/ZeroAetherion/Sovereign-OS?rev=e0abb701223ae6608f25cce843d3ddc2402982c4#e0abb701223ae6608f25cce843d3ddc2402982c4"
+source = "git+https://github.com/ZeroAetherion/Sovereign-OS?rev=cf6ed7859d1b06010395b420fe482fbb73fc8af8#cf6ed7859d1b06010395b420fe482fbb73fc8af8"
 dependencies = [
  "rustix",
 ]
@@ -960,7 +960,7 @@ dependencies = [
 [[package]]
 name = "sovereign-wire"
 version = "0.1.0"
-source = "git+https://github.com/ZeroAetherion/Sovereign-OS?rev=e0abb701223ae6608f25cce843d3ddc2402982c4#e0abb701223ae6608f25cce843d3ddc2402982c4"
+source = "git+https://github.com/ZeroAetherion/Sovereign-OS?rev=cf6ed7859d1b06010395b420fe482fbb73fc8af8#cf6ed7859d1b06010395b420fe482fbb73fc8af8"
 
 [[package]]
 name = "spki"

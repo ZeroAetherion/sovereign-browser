@@ -35,7 +35,7 @@ sovereign-net, and the other Sovereign OS libraries (sovereign-sdk,
 sovereign-wire, sovereign-client, sovereign-bridge, sovereign-gfx)
   Copyright (c) 2026 Bobby "Zero" Spicer and The Sovereign OS Project
   Developers (as of the pinned commit
-  e0abb701223ae6608f25cce843d3ddc2402982c4)
+  cf6ed7859d1b06010395b420fe482fbb73fc8af8)
   sovereign-sdk and sovereign-net are licensed under the MIT License or the
   Apache License, version 2.0, at your option (MIT OR Apache-2.0); see
   licenses/LICENSE-MIT and licenses/LICENSE-APACHE.
