@@ -106,8 +106,10 @@ pub enum Notice {
         /// The rule.
         reason: String,
     },
-    /// The page was sent to a sign-in redirect address
-    /// (`sovereign_bridge::loopback_redirect`); the engine did not load it.
+    /// The page was sent to the sign-in redirect this engine expects
+    /// ([`WebEngine::expect_signin`]: a loopback address whose `state` is
+    /// that sign-in's, `sovereign_bridge::loopback_redirect`); the engine
+    /// did not load it.
     Captured(String),
     /// The answer to [`WebEngine::extract`].
     Extract(Result<Page, String>),
@@ -169,6 +171,11 @@ pub trait WebEngine {
     fn set_focused(&mut self, focused: bool);
     /// The tab is shown in a pane (`true`) or hidden behind others.
     fn set_visible(&mut self, _visible: bool) {}
+    /// The `state` of the sign-in Sovereign AI started in this tab: a
+    /// redirect to a loopback address carrying it is reported as
+    /// [`Notice::Captured`] and not loaded. `None`: every loopback address
+    /// loads (under the loopback rule).
+    fn expect_signin(&mut self, _state: Option<&str>) {}
     /// Extract the page's text and links; the answer is a later
     /// [`Notice::Extract`].
     fn extract(&mut self);

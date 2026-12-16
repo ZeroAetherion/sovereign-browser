@@ -30,11 +30,27 @@
 //! a tab shows it, a middle click closes it, `+` opens one. The window is
 //! resizable: a `Configure` lays the panes out again.
 //!
-//! **Sign-in redirects.** An address that is an OAuth redirect to a
-//! loopback address (`sovereign_bridge::loopback_redirect`), typed or
-//! reached by a redirect ([`Notice::Captured`]), is never loaded: the
-//! browser keeps it for Sovereign AI ([`Call::Redirect`], by its `state`)
-//! and shows `sovereign:signin` instead.
+//! **Sign-in redirects.** In a tab Sovereign AI opened for one of its
+//! sign-ins ([`Call::Open`] of an address carrying a `state`), an OAuth
+//! redirect to a loopback address with that `state`
+//! (`sovereign_bridge::loopback_redirect`), typed or reached by a redirect
+//! ([`Notice::Captured`]), is never loaded: the browser keeps it for
+//! Sovereign AI ([`Call::Redirect`], by its `state`) and shows
+//! `sovereign:signin` instead. Every other loopback address loads as any
+//! browser loads it (a command-line program such as `claude` listens
+//! there for its own sign-in), under the loopback rule
+//! (`sovereign_bridge::session::loopback_load`, applied by the engine):
+//! only as a top-level navigation, never embedded in or posted to by a
+//! web page.
+//!
+//! **Programs.** [`Call::ForProgram`] (the shell's `app.browser.open`, for
+//! `xdg-open`) opens an `http`/`https` address in a new tab and raises the
+//! window. Logged addresses never carry their query
+//! (`sovereign_bridge::session::logged`): it may hold sign-in state.
+//!
+//! **Clipboard.** In the address bar Ctrl+C copies the address and Ctrl+V
+//! (or Shift+Insert) pastes, through the compositor's clipboard
+//! (`sovereign-wire` v4).
 //!
 //! **The assistant's bridge.** [`Browser::call`] serves the
 //! `app.ai.browser.*` intents (the caller was checked by the app); the
@@ -42,9 +58,10 @@
 //! waits for its page, a read for the engine's extraction).
 
 use sovereign_bridge as bridge;
+use sovereign_bridge::session::{self, logged};
 use sovereign_gfx::color::{Color, rgb};
 use sovereign_gfx::{Damage, Font, Image, Rect};
-use sovereign_wire::{Area, Event, KeyState, PointerButton, Request, VERSION, mods};
+use sovereign_wire::{Area, Assembly, Event, KeyState, PointerButton, Request, VERSION, clipboard_chunks, mods};
 
 use crate::address;
 use crate::engine::{Button, EngineHost, Input, Notice, WebEngine};
@@ -110,6 +127,8 @@ mod keys {
     pub const T: u16 = 20;
     pub const ENTER: u16 = 28;
     pub const L: u16 = 38;
+    pub const C: u16 = 46;
+    pub const V: u16 = 47;
     pub const B: u16 = 48;
     pub const F5: u16 = 63;
     pub const F6: u16 = 64;
@@ -118,6 +137,7 @@ mod keys {
     pub const LEFT: u16 = 105;
     pub const RIGHT: u16 = 106;
     pub const END: u16 = 107;
+    pub const INSERT: u16 = 110;
     pub const DELETE: u16 = 111;
 }
 
@@ -225,6 +245,13 @@ pub enum Call {
         /// The sign-in's `state`.
         state: String,
     },
+    /// The shell's `app.browser.open` for a program (`xdg-open`): an
+    /// `http`/`https` address in a new, focused tab; answered with the tab
+    /// at once.
+    ForProgram {
+        /// The address.
+        url: String,
+    },
 }
 
 /// The answer to a [`Call`].
@@ -271,6 +298,9 @@ struct Tab {
     /// Its page as text ([`crate::engine::Page::render`]), last extracted.
     text: Option<String>,
     extracting: bool,
+    /// The `state` of the sign-in Sovereign AI started in this tab: the
+    /// only loopback redirect this tab captures.
+    signin: Option<String>,
 }
 
 impl std::fmt::Debug for Tab {
@@ -331,6 +361,9 @@ pub struct Browser {
     redirects: Vec<(String, String, u64)>,
     calls: Vec<Waiting>,
     answers: Vec<Answer>,
+    /// A paste arriving in chunks, and the serial of the one asked for.
+    paste: Assembly,
+    paste_serial: u32,
 }
 
 impl std::fmt::Debug for Browser {
@@ -381,6 +414,8 @@ impl Browser {
             redirects: Vec::new(),
             calls: Vec::new(),
             answers: Vec::new(),
+            paste: Assembly::default(),
+            paste_serial: 0,
         }
     }
 
@@ -554,6 +589,13 @@ impl Browser {
                     self.log.push(format!("resized to {width}x{height}"));
                 }
             }
+            Event::Paste { id: WINDOW, serial, total, offset, bytes } if serial == self.paste_serial => {
+                match self.paste.push(total, offset, &bytes) {
+                    Ok(Some(text)) => self.paste_text(&text),
+                    Ok(None) => {}
+                    Err(e) => self.log.push(format!("paste: {e}")),
+                }
+            }
             Event::Error { message } => return Err(format!("the compositor refused the browser: {message}")),
             _ => {}
         }
@@ -570,7 +612,7 @@ impl Browser {
         }
         for i in done {
             let t = &self.tabs[i];
-            let what = address::display(&t.url, &self.share);
+            let what = logged(&address::display(&t.url, &self.share));
             self.log.push(if i == 0 && self.tabs.len() == 1 {
                 format!("shown {what} ({} frames)", t.frames)
             } else {
@@ -638,6 +680,7 @@ impl Browser {
             blocked: 0,
             text: None,
             extracting: false,
+            signin: None,
         });
         self.tabs.len() - 1
     }
@@ -686,6 +729,7 @@ impl Browser {
         }
         let mut e = self.host.create();
         let t = &mut self.tabs[i];
+        e.expect_signin(t.signin.as_deref());
         e.resize(t.page.width(), t.page.height());
         if !t.url.is_empty() {
             e.load(&t.url);
@@ -733,11 +777,17 @@ impl Browser {
 
     /// Open `typed` in a new tab shown in the focused pane; its index.
     pub fn new_tab(&mut self, typed: &str) -> Option<usize> {
+        self.open_tab(typed, None)
+    }
+
+    /// [`Browser::new_tab`], expecting the sign-in redirect with `signin`.
+    fn open_tab(&mut self, typed: &str, signin: Option<String>) -> Option<usize> {
         if self.tabs.len() >= MAX_TABS {
             self.log.push(format!("refused: at most {MAX_TABS} tabs"));
             return None;
         }
         let i = self.add_tab();
+        self.set_signin(i, signin);
         self.log.push(format!("tab {} opened", i + 1));
         self.show_tab(i);
         self.text = typed.to_string();
@@ -865,10 +915,11 @@ impl Browser {
         self.paint_bar();
     }
 
-    /// Load `url` (normalised) in tab `i`, unless it is a sign-in redirect.
+    /// Load `url` (normalised) in tab `i`, unless it is the sign-in
+    /// redirect the tab waits for.
     fn load(&mut self, i: usize, url: &str) {
-        let url = if self.capture(url) { SIGNIN.to_string() } else { url.to_string() };
-        self.log.push(format!("load {url}"));
+        let url = if self.capture(i, url) { SIGNIN.to_string() } else { url.to_string() };
+        self.log.push(format!("load {}", logged(&url)));
         let resolved = address::resolve(&url, &self.share);
         let t = &mut self.tabs[i];
         t.url = resolved.clone();
@@ -880,22 +931,82 @@ impl Browser {
         }
     }
 
-    /// Keep `url` if it is a sign-in redirect; whether it was one.
-    fn capture(&mut self, url: &str) -> bool {
+    /// Keep `url` if it is the sign-in redirect tab `i` waits for (its
+    /// `state` is the one Sovereign AI opened the tab with); whether it
+    /// was.
+    fn capture(&mut self, i: usize, url: &str) -> bool {
         let Some(r) = bridge::loopback_redirect(url) else { return false };
-        let place = url.trim_start_matches("http://").split(['/', '?', '#']).next().unwrap_or("").to_string();
-        match r.state {
-            Some(state) => {
-                self.redirects.retain(|(s, _, _)| *s != state);
-                if self.redirects.len() >= MAX_REDIRECTS {
-                    self.redirects.remove(0);
-                }
-                self.redirects.push((state, url.to_string(), self.now));
-                self.log.push(format!("captured a sign-in redirect to {place}; kept for Sovereign AI"));
-            }
-            None => self.log.push(format!("captured a sign-in redirect to {place} without a state; dropped")),
-        }
+        let Some(state) = r.state.filter(|s| self.tabs.get(i).and_then(|t| t.signin.as_ref()) == Some(s)) else {
+            return false;
+        };
+        self.keep_redirect(i, state, url);
         true
+    }
+
+    /// Keep a captured redirect for Sovereign AI; the tab's sign-in is over.
+    fn keep_redirect(&mut self, i: usize, state: String, url: &str) {
+        let place = url.trim_start_matches("http://").split(['/', '?', '#']).next().unwrap_or("").to_string();
+        self.redirects.retain(|(s, _, _)| *s != state);
+        if self.redirects.len() >= MAX_REDIRECTS {
+            self.redirects.remove(0);
+        }
+        self.redirects.push((state, url.to_string(), self.now));
+        self.log.push(format!("captured a sign-in redirect to {place}; kept for Sovereign AI"));
+        if let Some(t) = self.tabs.get_mut(i) {
+            t.signin = None;
+            if let Some(e) = t.engine.as_mut() {
+                e.expect_signin(None);
+            }
+        }
+    }
+
+    /// Copy the address bar's text to the compositor's clipboard.
+    fn copy_address(&mut self) {
+        match clipboard_chunks(WINDOW, &self.text) {
+            Some(reqs) => {
+                self.log.push(format!("copied {} bytes", self.text.len()));
+                self.out.extend(reqs);
+            }
+            None => self.log.push("copy: the address is too long for the clipboard".into()),
+        }
+    }
+
+    /// Ask the compositor for the clipboard (answered while this key
+    /// press is recent).
+    fn ask_paste(&mut self) {
+        self.paste_serial = self.paste_serial.wrapping_add(1);
+        self.paste = Assembly::default();
+        self.out.push(Request::RequestPaste { id: WINDOW, serial: self.paste_serial });
+    }
+
+    /// Insert pasted text at the caret: one line, control characters
+    /// dropped, at most 2048 characters in the bar.
+    fn paste_text(&mut self, text: &str) {
+        if self.focus != Focus::Address {
+            return;
+        }
+        let room = 2048usize.saturating_sub(self.text.chars().count());
+        let clean: String = text
+            .chars()
+            .map(|c| if matches!(c, '\n' | '\r' | '\t') { ' ' } else { c })
+            .filter(|c| !c.is_control())
+            .take(room)
+            .collect();
+        let b = self.text.char_indices().nth(self.caret).map_or(self.text.len(), |(b, _)| b);
+        self.text.insert_str(b, &clean);
+        self.caret += clean.chars().count();
+        self.error = None;
+        self.log.push(format!("pasted {} bytes", clean.len()));
+        self.paint_bar();
+    }
+
+    /// Set tab `i`'s expected sign-in (before anything loads in it).
+    fn set_signin(&mut self, i: usize, state: Option<String>) {
+        let t = &mut self.tabs[i];
+        if let Some(e) = t.engine.as_mut() {
+            e.expect_signin(state.as_deref());
+        }
+        t.signin = state;
     }
 
     fn set_focus(&mut self, focus: Focus) {
@@ -969,6 +1080,14 @@ impl Browser {
         }
         let len = self.text.chars().count();
         let at = |s: &str, i: usize| s.char_indices().nth(i).map_or(s.len(), |(b, _)| b);
+        if state == KeyState::Pressed {
+            match code {
+                keys::C if ctrl && !alt => return self.copy_address(),
+                keys::V if ctrl && !alt => return self.ask_paste(),
+                keys::INSERT if shift && !ctrl && !alt => return self.ask_paste(),
+                _ => {}
+            }
+        }
         match code {
             keys::ENTER | keys::KPENTER => {
                 let typed = self.text.clone();
@@ -1173,21 +1292,43 @@ impl Browser {
                     Ok(u) => return self.refuse(token, bridge::EINVAL, &format!("{u}: only http(s) addresses")),
                     Err(e) => return self.refuse(token, bridge::EINVAL, &e),
                 };
-                self.log.push(format!("Sovereign AI opens {typed}{}", if new_tab { " in a new tab" } else { "" }));
+                self.log.push(format!(
+                    "Sovereign AI opens {}{}",
+                    logged(&typed),
+                    if new_tab { " in a new tab" } else { "" }
+                ));
+                // A sign-in page names its `state`: the redirect this tab
+                // will keep for the assistant.
+                let signin = bridge::query_param(&typed, "state");
                 let i = if new_tab {
-                    match self.new_tab(&typed) {
+                    match self.open_tab(&typed, signin) {
                         Some(i) => i,
                         None => return self.refuse(token, bridge::EBUSY, &format!("at most {MAX_TABS} tabs")),
                     }
                 } else {
+                    let Some(i) = self.focused_tab() else { return self.refuse(token, bridge::ENOENT, "no tab") };
+                    self.set_signin(i, signin);
                     self.go(&typed);
-                    match self.focused_tab() {
-                        Some(i) => i,
-                        None => return self.refuse(token, bridge::ENOENT, "no tab"),
-                    }
+                    i
                 };
                 let uid = self.tabs[i].uid;
                 self.calls.push(Waiting::Open { token, uid, deadline: self.now + bridge::OPEN_WAIT_MS });
+            }
+            Call::ForProgram { url } => {
+                let checked = session::web_address(&url).map_err(str::to_string).and_then(address::normalise);
+                let typed = match checked {
+                    Ok(u) => u,
+                    Err(e) => {
+                        self.log.push(format!("refused an address for a program: {e}"));
+                        return self.refuse(token, session::EINVAL, &e);
+                    }
+                };
+                let Some(i) = self.open_tab(&typed, None) else {
+                    return self.refuse(token, session::EBUSY, &format!("at most {MAX_TABS} tabs"));
+                };
+                self.log.push(format!("opened for a program in tab {}: {}", i + 1, logged(&typed)));
+                self.out.push(Request::Activate { id: WINDOW });
+                self.answers.push(Answer { token, result: i as i64 + 1, data: Vec::new() });
             }
             Call::Read { tab, offset, fresh } => {
                 let i = if tab == 0 { self.focused_tab() } else { usize::try_from(tab - 1).ok() };
@@ -1291,7 +1432,7 @@ impl Browser {
                     t.blocked = 0;
                     t.text = None;
                 } else {
-                    let what = address::display(&t.url, &self.share);
+                    let what = logged(&address::display(&t.url, &self.share));
                     self.log.push(if self.tabs.len() == 1 {
                         format!("loaded {what}")
                     } else {
@@ -1334,7 +1475,7 @@ impl Browser {
                 }
             }
             Notice::Captured(url) => {
-                if self.capture(&url) {
+                if self.capture(i, &url) {
                     self.load(i, SIGNIN);
                 }
             }
@@ -1737,10 +1878,29 @@ mod tests {
     }
 
     #[test]
-    fn signin_redirects_are_captured_and_handed_out_once() {
+    fn signin_redirects_are_captured_only_in_the_assistants_sign_in_tab() {
         let mut b = opened("sovereign:start");
         settle(&mut b);
         b.tick(1000);
+        // In an ordinary tab a loopback redirect loads like any address (a
+        // program such as claude listens there), its query never logged.
+        type_address(&mut b, "127.0.0.1:8085/?state=st8&code=4%2F0Ab");
+        settle(&mut b);
+        let log = b.take_log();
+        assert!(log.contains(&"load http://127.0.0.1:8085/?...".to_string()), "{log:?}");
+        assert!(!log.iter().any(|l| l.contains("captured")), "{log:?}");
+        assert!(!log.iter().any(|l| l.contains("0Ab") || l.contains("st8")), "neither code nor state is logged: {log:?}");
+        // Sovereign AI opens its sign-in page: that tab keeps the redirect
+        // carrying the page's state, and only that one.
+        b.call(1, Call::Open { url: "https://accounts.example/auth?client_id=c&state=st8".into(), new_tab: true });
+        settle(&mut b);
+        let log = b.take_log();
+        assert!(
+            log.contains(&"Sovereign AI opens https://accounts.example/auth?... in a new tab".to_string()),
+            "{log:?}"
+        );
+        type_address(&mut b, "127.0.0.1:8085/?state=other&code=x");
+        assert!(!b.take_log().iter().any(|l| l.contains("captured")), "another state loads");
         type_address(&mut b, "127.0.0.1:8085/?state=st8&code=4%2F0Ab");
         settle(&mut b);
         let log = b.take_log();
@@ -1748,17 +1908,81 @@ mod tests {
         assert!(log.contains(&"load sovereign:signin".to_string()), "{log:?}");
         assert!(!log.iter().any(|l| l.contains("0Ab") || l.contains("st8")), "neither code nor state is logged");
         assert_eq!(b.address(), "sovereign:signin");
-        b.call(1, Call::Redirect { state: "wrong".into() });
-        b.call(2, Call::Redirect { state: "st8".into() });
+        b.call(2, Call::Redirect { state: "wrong".into() });
         b.call(3, Call::Redirect { state: "st8".into() });
-        let a = b.take_answers();
+        b.call(4, Call::Redirect { state: "st8".into() });
+        let a: Vec<Answer> = b.take_answers().into_iter().filter(|a| a.token >= 2).collect();
         assert_eq!((a[0].result, a[1].result, a[2].result), (0, 1, 0));
         assert_eq!(a[1].data, b"http://127.0.0.1:8085/?state=st8&code=4%2F0Ab");
-        // An old one expires.
+        // The sign-in is over: the same redirect again loads.
+        type_address(&mut b, "127.0.0.1:8085/?state=st8&code=again");
+        assert!(!b.take_log().iter().any(|l| l.contains("captured")));
+        // An old capture expires.
+        b.call(5, Call::Open { url: "https://accounts.example/auth?state=old".into(), new_tab: false });
         b.go("http://localhost:8085/?state=old&code=x");
         b.tick(1000 + REDIRECT_TTL_MS);
-        b.call(4, Call::Redirect { state: "old".into() });
-        assert_eq!(b.take_answers()[0].result, 0);
+        b.call(6, Call::Redirect { state: "old".into() });
+        assert_eq!(b.take_answers().iter().find(|a| a.token == 6).map(|a| a.result), Some(0));
+    }
+
+    #[test]
+    fn programs_open_addresses_in_a_new_tab() {
+        let mut b = opened("sovereign:start");
+        settle(&mut b);
+        b.take_requests();
+        let sign_in = "https://claude.com/cai/oauth/authorize?code=true&state=SECRET";
+        b.call(1, Call::ForProgram { url: sign_in.into() });
+        let a = b.take_answers();
+        assert_eq!((a[0].token, a[0].result), (1, 2), "answered with the new tab at once");
+        assert!(b.take_requests().contains(&Request::Activate { id: WINDOW }), "the window comes forward");
+        assert_eq!(b.panes(), (&[1][..], 0));
+        let log = b.take_log();
+        assert!(log.contains(&"opened for a program in tab 2: https://claude.com/cai/oauth/authorize?...".to_string()));
+        assert!(!log.iter().any(|l| l.contains("SECRET")), "{log:?}");
+        for (t, bad) in [(2, "file:///etc/passwd"), (3, "sovereign:start"), (4, "javascript:alert(1)"), (5, "")] {
+            b.call(t, Call::ForProgram { url: bad.into() });
+            assert_eq!(b.take_answers()[0].result, -session::EINVAL, "{bad}");
+        }
+        assert_eq!(b.tabs().len(), 2);
+    }
+
+    #[test]
+    fn the_address_bar_copies_and_pastes() {
+        let mut b = opened("sovereign:start");
+        settle(&mut b);
+        key(&mut b, keys::L, mods::CTRL, Some('l'));
+        b.take_requests();
+        key(&mut b, keys::C, mods::CTRL, Some('c'));
+        let r = b.take_requests();
+        assert!(
+            matches!(&r[0], Request::SetClipboard { id: WINDOW, bytes, .. } if bytes == b"sovereign:start"),
+            "{r:?}"
+        );
+        for _ in 0..60 {
+            key(&mut b, keys::BACKSPACE, 0, None);
+        }
+        key(&mut b, keys::V, mods::CTRL, Some('v'));
+        let r = b.take_requests();
+        let Some(Request::RequestPaste { id: WINDOW, serial }) = r.first().cloned() else { panic!("{r:?}") };
+        b.handle(Event::Paste {
+            id: WINDOW,
+            serial: serial.wrapping_sub(1),
+            total: 3,
+            offset: 0,
+            bytes: b"old".to_vec(),
+        })
+        .expect("a stale paste");
+        assert_eq!(b.address(), "");
+        let text = "example.org/a\nb";
+        b.handle(Event::Paste {
+            id: WINDOW,
+            serial,
+            total: text.len() as u32,
+            offset: 0,
+            bytes: text.as_bytes().to_vec(),
+        })
+        .expect("paste");
+        assert_eq!(b.address(), "example.org/a b", "one line");
     }
 
     #[test]

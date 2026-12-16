@@ -9,6 +9,8 @@
 //!
 //! ```text
 //! sovereign-browser [OPTIONS] [ADDRESS]          a desktop window (default sovereign:start)
+//! sovereign-browser [OPTIONS] --open URL         a desktop window opening an http(s) URL a program
+//!                                                asked for (the shell's xdg-open path)
 //! sovereign-browser --headless --out FILE.ppm [--screen WxH] [OPTIONS] [ADDRESS [STEP...]]
 //!     render the window a desktop of that size would show, without a
 //!     compositor, write it as a PPM and print its SHA-256; each STEP runs
@@ -37,6 +39,7 @@ use servo::{Opts, Preferences, ServoBuilder};
 use sovereign_browser_shell::address;
 use sovereign_browser_shell::app::{self, WakeSource};
 use sovereign_browser_shell::engine::EngineHost;
+use sovereign_browser_shell::sovereign_bridge::session;
 use sovereign_browser_shell::test_engine::TestHost;
 
 use crate::servo_engine::{ServoHost, ServoWaker};
@@ -49,7 +52,7 @@ macro_rules! log {
     }};
 }
 
-const USAGE: &str = "usage: sovereign-browser [--engine servo|test] [--ca FILE] [--hosts FILE] [ADDRESS]
+const USAGE: &str = "usage: sovereign-browser [--engine servo|test] [--ca FILE] [--hosts FILE] [ADDRESS | --open URL]
        sovereign-browser --headless --out FILE.ppm [--screen WxH] [--engine servo|test] [--ca FILE] [--hosts FILE] [ADDRESS [STEP...]]
          (each STEP runs once every pane's page has been shown: ADDRESS typed into the address bar,
           +ADDRESS in a new tab, @panes=N for N panes)";
@@ -87,6 +90,11 @@ fn parse() -> Result<Args, String> {
             }
             "--ca" => a.ca = Some(value("a PEM file")?),
             "--hosts" => a.hosts = Some(value("a hosts file")?),
+            "--open" => {
+                let url = value("an http(s) address")?;
+                session::web_address(&url).map_err(|e| format!("--open: {e}"))?;
+                a.addresses.push(url);
+            }
             s if s.starts_with('-') => return Err(format!("unknown option {s}")),
             s => a.addresses.push(s.to_string()),
         }
@@ -173,7 +181,7 @@ fn run(a: Args) -> Result<(), String> {
         );
         return Ok(());
     }
-    log!("engine {}, start {start}", host.name());
+    log!("engine {}, start {}", host.name(), session::logged(&start));
     // The assistant's bridge (app.ai.browser.*): without it the browser
     // still works.
     let bridge = match app::Bridge::serve() {

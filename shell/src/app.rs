@@ -6,8 +6,8 @@
 //! * [`run_desktop`]: a window on the Sovereign OS desktop. One `epoll`
 //!   loop watches the compositor's socket, a wake-up socket pair that the
 //!   engines' threads write to ([`Waker`]) and `/dev/aetherion-bus`, where
-//!   the browser serves the assistant's `app.ai.browser.*` intents
-//!   ([`Bridge`]); every turn pumps the engines on this thread, answers
+//!   the browser serves the assistant's `app.ai.browser.*` intents and the
+//!   shell's `app.browser.open` ([`Bridge`]); every turn pumps the engines on this thread, answers
 //!   what it can and commits what changed.
 //! * [`run_headless`]: no compositor. The same [`Browser`] window is fed a
 //!   screen size and answered at once, following a script of addresses,
@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 use sovereign_bridge as bridge;
+use sovereign_bridge::session;
 use sovereign_client::Connection;
 use sovereign_gfx::Image;
 use sovereign_sdk::bus::{self, Bus, bool_field, str_field, u64_field};
@@ -77,12 +78,14 @@ const COMPOSITOR: u64 = 0;
 const WAKE: u64 = 1;
 const BUS: u64 = 2;
 
-/// The `app.ai.browser.*` intents on `/dev/aetherion-bus`, served for
-/// Sovereign AI alone: a caller whose `/proc/PID/exe` is not
-/// [`bridge::CALLER`] is refused with `-EPERM`.
+/// The intents the browser serves on `/dev/aetherion-bus`, each for one
+/// program read from `/proc/PID/exe` (anything else gets `-EPERM`): the
+/// `app.ai.browser.*` intents for Sovereign AI ([`bridge::CALLER`]) and
+/// `app.browser.open` for the shell ([`session::BROWSER_OPEN_CALLER`]),
+/// which asks on behalf of `xdg-open`.
 pub struct Bridge {
     bus: Bus,
-    caller_ok: fn(u32) -> bool,
+    exe: fn(u32) -> Option<String>,
 }
 
 impl std::fmt::Debug for Bridge {
@@ -91,9 +94,14 @@ impl std::fmt::Debug for Bridge {
     }
 }
 
-/// Whether process `pid` runs [`bridge::CALLER`].
-pub fn is_assistant(pid: u32) -> bool {
-    std::fs::read_link(format!("/proc/{pid}/exe")).is_ok_and(|p| p.as_os_str() == bridge::CALLER)
+/// The program process `pid` runs (`/proc/PID/exe`).
+pub fn exe(pid: u32) -> Option<String> {
+    std::fs::read_link(format!("/proc/{pid}/exe")).ok().map(|p| p.to_string_lossy().into_owned())
+}
+
+/// The one program allowed to call intent `name`.
+pub fn caller_of(name: &str) -> &'static str {
+    if name == session::BROWSER_OPEN { session::BROWSER_OPEN_CALLER } else { bridge::CALLER }
 }
 
 impl Bridge {
@@ -105,16 +113,20 @@ impl Bridge {
             let specs = bridge::specs(name).ok_or("no specs")?;
             bus.register(name, bridge::VERSION, true, specs).map_err(|e| format!("register {name}: {e}"))?;
         }
-        Ok(Self { bus, caller_ok: is_assistant })
+        let specs = session::specs(session::BROWSER_OPEN).ok_or("no specs")?;
+        bus.register(session::BROWSER_OPEN, session::VERSION, true, specs)
+            .map_err(|e| format!("register {}: {e}", session::BROWSER_OPEN))?;
+        Ok(Self { bus, exe })
     }
 
     /// Take the calls queued on the bus into `b`.
     fn read(&mut self, b: &mut Browser) -> Result<(), String> {
         while let Some(ev) = self.bus.recv().map_err(|e| format!("bus: {e}"))? {
             let bus::Event::Delivery { token, pid, name, fields } = ev else { continue };
-            if !(self.caller_ok)(pid) {
-                log!("refused {name} from pid {pid}: not {}", bridge::CALLER);
-                self.answer(token, -bridge::EPERM, b"the browser answers only Sovereign AI".to_vec());
+            let allowed = caller_of(&name);
+            if (self.exe)(pid).as_deref() != Some(allowed) {
+                log!("refused {name} from pid {pid}: not {allowed}");
+                self.answer(token, -bridge::EPERM, format!("{name} answers only {allowed}").into_bytes());
                 continue;
             }
             let call = match name.as_str() {
@@ -129,6 +141,7 @@ impl Bridge {
                     new_tab: bool_field(&fields, 1).unwrap_or(false),
                 },
                 bridge::REDIRECT => Call::Redirect { state: str_field(&fields, 0).unwrap_or("").to_string() },
+                session::BROWSER_OPEN => Call::ForProgram { url: str_field(&fields, 0).unwrap_or("").to_string() },
                 _ => {
                     self.answer(token, -bridge::EINVAL, Vec::new());
                     continue;
@@ -175,6 +188,7 @@ pub fn run_desktop(
     if let Some(br) = &bridge {
         poller.add(&br.bus, BUS).map_err(|e| format!("epoll: {e}"))?;
         log!("serving {} for {}", bridge::ALL.join(", "), bridge::CALLER);
+        log!("serving {} for {}", session::BROWSER_OPEN, session::BROWSER_OPEN_CALLER);
     }
     let started = Instant::now();
     loop {

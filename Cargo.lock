@@ -911,7 +911,7 @@ dependencies = [
 
 [[package]]
 name = "sovereign-browser-shell"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "sha2 0.10.9",
  "sovereign-bridge",

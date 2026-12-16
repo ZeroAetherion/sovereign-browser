@@ -21,6 +21,31 @@ pub fn verdict(url: &str, page_url: Option<&str>) -> Option<(String, String)> {
     blocklist::browser_verdict(&host, &path, page.as_deref()).map(|why| (host, why))
 }
 
+/// Why a request for the loopback address `url` is refused, if it is
+/// (`sovereign_bridge::session::loopback_load`): `main`: for the
+/// top-level page (`get`: not a form post; `referrer`: where it came
+/// from); else embedded in the page at `page_url`.
+pub fn loopback(
+    url: &str,
+    main: bool,
+    get: bool,
+    referrer: Option<&str>,
+    page_url: Option<&str>,
+) -> Option<(String, String)> {
+    use sovereign_bridge::session::{Load, Verdict, loopback_load};
+    let load = if main { Load::TopLevel { from: referrer, get } } else { Load::Embedded { from: page_url } };
+    if loopback_load(url, load) != Verdict::Refused {
+        return None;
+    }
+    let host = split(url).map_or_else(|| "loopback".into(), |(h, _)| h);
+    let why = if main {
+        "loopback: a web page cannot post to this machine"
+    } else {
+        "loopback: a web page cannot load from this machine"
+    };
+    Some((host, why.into()))
+}
+
 /// The host (lower case, no port, no brackets) and path of an `http(s)`
 /// URL.
 fn split(url: &str) -> Option<(String, String)> {
@@ -73,6 +98,30 @@ mod tests {
             Some("ads.doubleclick.net".into())
         );
         assert_eq!(split("http://[::1]:8085/?a"), Some(("::1".into(), "/?a".into())));
+    }
+
+    #[test]
+    fn loopback_only_for_the_top_level_page() {
+        let cb = "http://localhost:43117/callback?code=c&state=s";
+        let web = Some("https://news.example/");
+        // claude's sign-in: the provider redirects the tab to the program.
+        assert_eq!(loopback(cb, true, true, Some("https://claude.com/"), None), None);
+        assert_eq!(loopback(cb, true, true, None, None), None);
+        // A web page posting there, embedding it, fetching it.
+        assert_eq!(
+            loopback(cb, true, false, web, None),
+            Some(("localhost".into(), "loopback: a web page cannot post to this machine".into()))
+        );
+        assert_eq!(
+            loopback("http://127.0.0.1:9/pixel.png", false, true, None, web),
+            Some(("127.0.0.1".into(), "loopback: a web page cannot load from this machine".into()))
+        );
+        // The program's own page, and everything not on loopback.
+        assert_eq!(
+            loopback("http://localhost:43117/app.css", false, true, None, Some("http://localhost:43117/")),
+            None
+        );
+        assert_eq!(loopback("https://news.example/x.js", false, true, None, web), None);
         assert_eq!(split("http://"), None);
     }
 }

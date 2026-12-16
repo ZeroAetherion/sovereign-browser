@@ -17,7 +17,31 @@ Created by Bobby "Zero" Spicer.
 
 ## Status
 
-Release **v0.2.0** (Phase 4 milestone 4) adds, on the same static musl
+Release **v0.3.0** (Sovereign OS Phase 5 M1) lets programs open addresses
+in the browser, so `claude auth login` can sign in through it:
+
+- **Open for a program:** `sovereign-browser --open URL` starts on an
+  address, and `app.browser.open` on `/dev/aetherion-bus` opens one in a
+  new tab of the running browser and raises its window. It is answered
+  only for `/bin/sovereign-shell`, which serves programs through its
+  `app.session.open_url` (asked by Sovereign OS's `xdg-open`). Only
+  `http` and `https` addresses are opened.
+- **Top-level-only loopback:** a loopback address (`localhost`,
+  `*.localhost`, `127.0.0.0/8`, `[::1]`) loads when it is typed, opened or
+  reached by a top-level GET, as a command-line program's sign-in
+  redirect is. A web page cannot post a form to this machine or embed
+  anything from it (`sovereign_bridge::session::loopback_load`,
+  `shell/src/filter.rs`).
+- **Sign-in capture only for Sovereign AI:** a loopback redirect is kept
+  (never loaded) only in a tab Sovereign AI opened for its own sign-in,
+  and only when its `state` matches; every other redirect, `claude`'s
+  included, loads normally.
+- **Address bar clipboard:** `Ctrl+C` copies the address, `Ctrl+V` or
+  `Shift+Insert` pastes one line (`sovereign-wire` v4).
+- **No queries in logs:** addresses are logged cut at `?` and `#`, so no
+  sign-in `code` or `state` reaches a log.
+
+Release **v0.2.0** (Phase 4 milestone 4) added, on the same static musl
 Servo with SWGL:
 
 - **Tabs and panes:** a collapsible vertical tab strip (`Ctrl+B`), tabs
@@ -32,7 +56,8 @@ Servo with SWGL:
 - **Sign-in redirect capture:** an OAuth redirect to a loopback address
   (`http://127.0.0.1:8085/?state=...&code=...`) is never loaded. The browser
   keeps it, shows `sovereign:signin`, and hands it to Sovereign AI, which
-  collects it by its `state` over `app.ai.browser.redirect`.
+  collects it by its `state` over `app.ai.browser.redirect` (since v0.3.0
+  only in the tab Sovereign AI opened for that sign-in).
 - **The assistant's bridge:** `app.ai.browser.{status,read,open,redirect}`
   on `/dev/aetherion-bus`, answered only for `/bin/sovereign-ai` (checked
   by `/proc/PID/exe`). Page text goes back as untrusted data. Opening an

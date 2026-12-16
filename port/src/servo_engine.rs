@@ -9,10 +9,12 @@
 //! its own memory, all driven on the shell's thread.
 //!
 //! Every request a page makes passes [`WebViewDelegate::load_web_resource`]
-//! first: the browser's filter cancels ads and trackers
-//! ([`sovereign_browser_shell::filter`]), and a sign-in redirect to a
-//! loopback address is cancelled and handed to the shell
-//! ([`Notice::Captured`]), which keeps it for Sovereign AI.
+//! first: the redirect of the sign-in Sovereign AI started in this tab
+//! ([`WebEngine::expect_signin`]) is cancelled and handed to the shell
+//! ([`Notice::Captured`]), which keeps it for Sovereign AI; a loopback
+//! address loads only as the top-level page, never embedded in or posted
+//! to by a web page ([`filter::loopback`]); and the browser's filter
+//! cancels ads and trackers ([`filter::verdict`]).
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -28,7 +30,7 @@ use servo::{
 use sovereign_browser_shell::app::Waker;
 use sovereign_browser_shell::engine::{Button, EngineHost, Input, Notice, Page, WebEngine};
 use sovereign_browser_shell::filter;
-use sovereign_browser_shell::sovereign_bridge::{self as bridge, loopback_redirect};
+use sovereign_browser_shell::sovereign_bridge::{self as bridge, Redirect, loopback_redirect};
 use sovereign_browser_shell::sovereign_gfx::Image;
 use url::Url;
 use webrender_api::units::DevicePoint;
@@ -73,6 +75,16 @@ struct Delegate {
     animating: Cell<bool>,
     /// The page's address (third-party checks of the filter).
     page: RefCell<Option<String>>,
+    /// The `state` of the sign-in Sovereign AI started in this tab.
+    signin: RefCell<Option<String>>,
+}
+
+impl Delegate {
+    /// Whether `url` is the sign-in redirect this tab waits for.
+    fn is_signin(&self, url: &str) -> bool {
+        let expected = self.signin.borrow();
+        matches!((loopback_redirect(url), expected.as_ref()), (Some(Redirect { state: Some(s) }), Some(e)) if s == *e)
+    }
 }
 
 fn string(v: Option<&JSValue>) -> String {
@@ -106,7 +118,7 @@ impl WebViewDelegate for Delegate {
     }
 
     fn request_navigation(&self, _webview: WebView, request: NavigationRequest) {
-        if loopback_redirect(request.url.as_str()).is_some() {
+        if self.is_signin(request.url.as_str()) {
             self.notices.borrow_mut().push(Notice::Captured(request.url.to_string()));
             request.deny();
         } else {
@@ -117,9 +129,9 @@ impl WebViewDelegate for Delegate {
     fn load_web_resource(&self, _webview: WebView, load: WebResourceLoad) {
         let url = load.request.url.as_str().to_string();
         let main = load.request.is_for_main_frame;
-        if loopback_redirect(&url).is_some() {
-            // Never loaded: nothing listens there, and the code is the
-            // assistant's. A frame's own redirect is just cancelled.
+        if self.is_signin(&url) {
+            // Never loaded: the code is the assistant's. A frame's own
+            // redirect is just cancelled.
             if main {
                 self.notices.borrow_mut().push(Notice::Captured(url));
             }
@@ -128,7 +140,11 @@ impl WebViewDelegate for Delegate {
             return;
         }
         let page = if main { None } else { self.page.borrow().clone() };
-        if let Some((host, reason)) = filter::verdict(&url, page.as_deref()) {
+        let get = load.request.method.as_str() == "GET";
+        let referrer = load.request.referrer_url.as_ref().map(|u| u.as_str().to_string());
+        let refused = filter::loopback(&url, main, get, referrer.as_deref(), self.page.borrow().as_deref())
+            .or_else(|| filter::verdict(&url, page.as_deref()));
+        if let Some((host, reason)) = refused {
             self.notices.borrow_mut().push(Notice::Blocked { host, reason });
             let response = WebResourceResponse::new(load.request.url.as_url().clone());
             load.intercept(response).cancel();
@@ -249,6 +265,10 @@ impl WebEngine for ServoEngine {
         "servo"
     }
 
+    fn expect_signin(&mut self, state: Option<&str>) {
+        *self.delegate.signin.borrow_mut() = state.map(str::to_string);
+    }
+
     fn resize(&mut self, width: u32, height: u32) {
         self.size = (width.max(1), height.max(1));
         let size = PhysicalSize::new(self.size.0, self.size.1);
@@ -265,7 +285,7 @@ impl WebEngine for ServoEngine {
         let url = match Url::parse(url) {
             Ok(u) => u,
             Err(e) => {
-                self.delegate.notices.borrow_mut().push(Notice::Failed(format!("{url}: {e}")));
+                self.delegate.notices.borrow_mut().push(Notice::Failed(format!("{}: {e}", bridge::session::logged(url))));
                 return;
             }
         };
