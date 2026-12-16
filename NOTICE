@@ -33,13 +33,16 @@ Mozilla SpiderMonkey (through the mozjs_sys crate)
 
 sovereign-net, and the other Sovereign OS libraries (sovereign-sdk,
 sovereign-wire, sovereign-client, sovereign-bridge, sovereign-gfx)
-  Copyright (c) 2026 The Sovereign OS Contributors (as of the pinned commit
-  2408c056497c31f19730ac693f70f6168745b6cb)
-  Licensed under the MIT License or the Apache License, version 2.0, at your
-  option (MIT OR Apache-2.0). See licenses/LICENSE-MIT and
-  licenses/LICENSE-APACHE.
+  Copyright (c) 2026 Bobby "Zero" Spicer and The Sovereign OS Project
+  Developers (as of the pinned commit
+  e0abb701223ae6608f25cce843d3ddc2402982c4)
+  sovereign-sdk and sovereign-net are licensed under the MIT License or the
+  Apache License, version 2.0, at your option (MIT OR Apache-2.0); see
+  licenses/LICENSE-MIT and licenses/LICENSE-APACHE.
+  sovereign-wire, sovereign-client and sovereign-bridge are licensed under
+  the Mozilla Public License, version 2.0 (MPL-2.0); see LICENSE.
+  sovereign-gfx is MPL-2.0 and includes the Spleen fonts (BSD-2-Clause).
   https://github.com/ZeroAetherion/Sovereign-OS
-  sovereign-gfx also includes the Spleen fonts (BSD-2-Clause).
 
 Every release lists all components compiled into the binary, with their
 licenses, in sbom.spdx.json, and carries their license texts in LICENSES.txt.

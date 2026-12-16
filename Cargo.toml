@@ -17,13 +17,15 @@ publish = false
 
 [workspace.dependencies]
 # Sovereign OS libraries, pinned to a commit of ZeroAetherion/Sovereign-OS
-# (MIT OR Apache-2.0; sovereign-gfx also BSD-2-Clause for its Spleen fonts).
-sovereign-sdk = { git = "https://github.com/ZeroAetherion/Sovereign-OS", rev = "2408c056497c31f19730ac693f70f6168745b6cb" }
-sovereign-gfx = { git = "https://github.com/ZeroAetherion/Sovereign-OS", rev = "2408c056497c31f19730ac693f70f6168745b6cb" }
-sovereign-wire = { git = "https://github.com/ZeroAetherion/Sovereign-OS", rev = "2408c056497c31f19730ac693f70f6168745b6cb" }
-sovereign-client = { git = "https://github.com/ZeroAetherion/Sovereign-OS", rev = "2408c056497c31f19730ac693f70f6168745b6cb" }
-sovereign-net = { git = "https://github.com/ZeroAetherion/Sovereign-OS", rev = "2408c056497c31f19730ac693f70f6168745b6cb" }
-sovereign-bridge = { git = "https://github.com/ZeroAetherion/Sovereign-OS", rev = "2408c056497c31f19730ac693f70f6168745b6cb" }
+# (sovereign-sdk and sovereign-net MIT OR Apache-2.0; sovereign-wire,
+# sovereign-client and sovereign-bridge MPL-2.0; sovereign-gfx MPL-2.0 AND
+# BSD-2-Clause, for its Spleen fonts).
+sovereign-sdk = { git = "https://github.com/ZeroAetherion/Sovereign-OS", rev = "e0abb701223ae6608f25cce843d3ddc2402982c4" }
+sovereign-gfx = { git = "https://github.com/ZeroAetherion/Sovereign-OS", rev = "e0abb701223ae6608f25cce843d3ddc2402982c4" }
+sovereign-wire = { git = "https://github.com/ZeroAetherion/Sovereign-OS", rev = "e0abb701223ae6608f25cce843d3ddc2402982c4" }
+sovereign-client = { git = "https://github.com/ZeroAetherion/Sovereign-OS", rev = "e0abb701223ae6608f25cce843d3ddc2402982c4" }
+sovereign-net = { git = "https://github.com/ZeroAetherion/Sovereign-OS", rev = "e0abb701223ae6608f25cce843d3ddc2402982c4" }
+sovereign-bridge = { git = "https://github.com/ZeroAetherion/Sovereign-OS", rev = "e0abb701223ae6608f25cce843d3ddc2402982c4" }
 tokio = { version = "1.54", default-features = false, features = ["net", "io-util", "rt", "time"] }
 sha2 = "0.10"
 

@@ -62,7 +62,7 @@ Sovereign OS's own, hand-curated list under `MIT OR Apache-2.0`. No third-party 
 |----------|----------------|---------|
 | [Servo](https://github.com/servo/servo), pinned in `tools/pins.sh` | fetched and patched at build time by `tools/prepare.sh`; compiled into the binary | `MPL-2.0` |
 | Mozilla SpiderMonkey, through the `mozjs_sys` crate | fetched at build time; compiled into the binary | `MPL-2.0` |
-| Sovereign OS libraries: `sovereign-net`, `sovereign-sdk`, `sovereign-wire`, `sovereign-client`, `sovereign-bridge`, `sovereign-gfx`, from [ZeroAetherion/Sovereign-OS](https://github.com/ZeroAetherion/Sovereign-OS) | Cargo git dependencies, pinned to one commit | `MIT OR Apache-2.0` (`sovereign-gfx` also `BSD-2-Clause` for its Spleen fonts) |
+| Sovereign OS libraries: `sovereign-net`, `sovereign-sdk`, `sovereign-wire`, `sovereign-client`, `sovereign-bridge`, `sovereign-gfx`, from [ZeroAetherion/Sovereign-OS](https://github.com/ZeroAetherion/Sovereign-OS) | Cargo git dependencies, pinned to one commit | `sovereign-sdk`, `sovereign-net`: `MIT OR Apache-2.0`; `sovereign-wire`, `sovereign-client`, `sovereign-bridge`: `MPL-2.0`; `sovereign-gfx`: `MPL-2.0 AND BSD-2-Clause` (its Spleen fonts) |
 | DejaVu fonts | shipped next to the binary in releases | the DejaVu font license (Bitstream Vera and Arev terms) |
 | Other Rust crates and native components | compiled into the binary | their own licenses, listed per release in `sbom.spdx.json` and `LICENSES.txt` |
 

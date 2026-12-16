@@ -133,14 +133,14 @@ index bd6c84360..22c242eb3 100644
 +[[package]]
 +name = "sovereign-bridge"
 +version = "0.1.0"
-+source = "git+https://github.com/ZeroAetherion/Sovereign-OS?rev=2408c056497c31f19730ac693f70f6168745b6cb#2408c056497c31f19730ac693f70f6168745b6cb"
++source = "git+https://github.com/ZeroAetherion/Sovereign-OS?rev=e0abb701223ae6608f25cce843d3ddc2402982c4#e0abb701223ae6608f25cce843d3ddc2402982c4"
 +dependencies = [
 + "sovereign-sdk",
 +]
 +
 +[[package]]
 +name = "sovereign-browser"
-+version = "0.2.0"
++version = "0.3.0"
 +dependencies = [
 + "dpi",
 + "euclid",
@@ -161,7 +161,7 @@ index bd6c84360..22c242eb3 100644
 +
 +[[package]]
 +name = "sovereign-browser-shell"
-+version = "0.2.0"
++version = "0.3.0"
 +dependencies = [
 + "sha2 0.10.9",
 + "sovereign-bridge",
@@ -176,7 +176,7 @@ index bd6c84360..22c242eb3 100644
 +[[package]]
 +name = "sovereign-client"
 +version = "0.1.0"
-+source = "git+https://github.com/ZeroAetherion/Sovereign-OS?rev=2408c056497c31f19730ac693f70f6168745b6cb#2408c056497c31f19730ac693f70f6168745b6cb"
++source = "git+https://github.com/ZeroAetherion/Sovereign-OS?rev=e0abb701223ae6608f25cce843d3ddc2402982c4#e0abb701223ae6608f25cce843d3ddc2402982c4"
 +dependencies = [
 + "sovereign-gfx",
 + "sovereign-sdk",
@@ -186,12 +186,12 @@ index bd6c84360..22c242eb3 100644
 +[[package]]
 +name = "sovereign-gfx"
 +version = "0.1.0"
-+source = "git+https://github.com/ZeroAetherion/Sovereign-OS?rev=2408c056497c31f19730ac693f70f6168745b6cb#2408c056497c31f19730ac693f70f6168745b6cb"
++source = "git+https://github.com/ZeroAetherion/Sovereign-OS?rev=e0abb701223ae6608f25cce843d3ddc2402982c4#e0abb701223ae6608f25cce843d3ddc2402982c4"
 +
 +[[package]]
 +name = "sovereign-net"
 +version = "0.1.0"
-+source = "git+https://github.com/ZeroAetherion/Sovereign-OS?rev=2408c056497c31f19730ac693f70f6168745b6cb#2408c056497c31f19730ac693f70f6168745b6cb"
++source = "git+https://github.com/ZeroAetherion/Sovereign-OS?rev=e0abb701223ae6608f25cce843d3ddc2402982c4#e0abb701223ae6608f25cce843d3ddc2402982c4"
 +dependencies = [
 + "rustls",
 + "rustls-rustcrypto",
@@ -202,7 +202,7 @@ index bd6c84360..22c242eb3 100644
 +[[package]]
 +name = "sovereign-sdk"
 +version = "0.1.0"
-+source = "git+https://github.com/ZeroAetherion/Sovereign-OS?rev=2408c056497c31f19730ac693f70f6168745b6cb#2408c056497c31f19730ac693f70f6168745b6cb"
++source = "git+https://github.com/ZeroAetherion/Sovereign-OS?rev=e0abb701223ae6608f25cce843d3ddc2402982c4#e0abb701223ae6608f25cce843d3ddc2402982c4"
 +dependencies = [
 + "rustix 1.1.6",
 +]
@@ -210,7 +210,7 @@ index bd6c84360..22c242eb3 100644
 +[[package]]
 +name = "sovereign-wire"
 +version = "0.1.0"
-+source = "git+https://github.com/ZeroAetherion/Sovereign-OS?rev=2408c056497c31f19730ac693f70f6168745b6cb#2408c056497c31f19730ac693f70f6168745b6cb"
++source = "git+https://github.com/ZeroAetherion/Sovereign-OS?rev=e0abb701223ae6608f25cce843d3ddc2402982c4#e0abb701223ae6608f25cce843d3ddc2402982c4"
 +
  [[package]]
  name = "speexdsp-resampler"
