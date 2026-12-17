@@ -17,7 +17,7 @@ Created by Bobby "Zero" Spicer.
 
 ## Status
 
-**Unreleased** (after v0.4.0; from the third 9800X3D run):
+Version **v0.5.0** (Sovereign OS Phase 5 M1) follows the third 9800X3D run:
 
 - **For claude.ai:** the CSS Font Loading API (`FontFace`,
   `document.fonts`) and IndexedDB are on (Servo implements both behind
@@ -36,7 +36,7 @@ Created by Bobby "Zero" Spicer.
 - **Quieter console log:** page console lines lose the query and fragment
   of every address in them before they reach the log.
 
-Version **v0.4.0** (Sovereign OS Phase 5 M1) fixes what
+Release **v0.4.0** (Sovereign OS Phase 5 M1) fixed what
 the first bare-metal runs found in everyday browsing:
 
 - **Tabs on top:** a tab row above the toolbar by default, each tab with
