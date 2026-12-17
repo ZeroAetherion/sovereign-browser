@@ -17,7 +17,26 @@ Created by Bobby "Zero" Spicer.
 
 ## Status
 
-Version **v0.4.0** (Sovereign OS Phase 5 M1, not yet released) fixes what
+**Unreleased** (after v0.4.0; from the third 9800X3D run):
+
+- **For claude.ai:** the CSS Font Loading API (`FontFace`,
+  `document.fonts`) and IndexedDB are on (Servo implements both behind
+  prefs). Signed in, claude.ai's app shell threw `FontFace is not
+  defined` and `document.fonts.add is not a function` and found no
+  `indexedDB`, then showed "Couldn't load this page". Whether the signed-in
+  page now loads is still to be checked on the 9800X3D. IndexedDB lives in
+  a temporary directory: nothing outlives the browser.
+- **Address bar selection:** a click on the bar, `Ctrl+L` or a new tab
+  selects the whole address, so one keystroke replaces it; a double click
+  selects a word, a triple click all; `Ctrl+A`, Shift+arrows, `Ctrl+X`.
+- **Dark chrome in layers:** a darker tab strip, the focused tab lifted
+  to the toolbar's shade with rounded top corners, a rounded address pill,
+  thin anti-aliased back/forward/reload icons. The tab layout button left
+  the toolbar (`Ctrl+B` still switches to the vertical strip).
+- **Quieter console log:** page console lines lose the query and fragment
+  of every address in them before they reach the log.
+
+Version **v0.4.0** (Sovereign OS Phase 5 M1) fixes what
 the first bare-metal runs found in everyday browsing:
 
 - **Tabs on top:** a tab row above the toolbar by default, each tab with

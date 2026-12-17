@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: MPL-2.0
 
 //! The browser window: a row of tabs across the top (each with its close
-//! button `×`, then `+`), a toolbar (back, forward, reload, the tab layout
-//! button, the address bar, a loading mark) and the page area, shown whole
-//! or split into two or three columns (panes), as one `sovereign-wire` v3
-//! window. Ctrl+B (or the toolbar's tab layout button) moves the tabs to a
-//! vertical strip on the left instead, and back.
+//! button `×`, then `+`), a toolbar (back, forward, reload, the address
+//! pill, a loading mark) and the page area, shown whole or split into two
+//! or three columns (panes), as one `sovereign-wire` v3 window. Ctrl+B
+//! moves the tabs to a vertical strip on the left instead, and back. The
+//! chrome is dark in layers, as Edge's: the tab strip darkest, the toolbar
+//! and the tab it shows lifted above it, the address in a rounded pill;
+//! icons and rounded edges are anti-aliased ([`crate::chrome`]).
 //!
 //! [`Browser`] is a deterministic state machine like Sovereign OS's other
 //! clients: compositor events go in ([`Browser::handle`]), each tab's
@@ -65,9 +67,21 @@
 //! window. Logged addresses never carry their query
 //! (`sovereign_bridge::session::logged`): it may hold sign-in state.
 //!
-//! **Clipboard.** In the address bar Ctrl+C copies the address and Ctrl+V
-//! (or Shift+Insert) pastes, through the compositor's clipboard
+//! **The address bar.** Taking the keyboard (a click on it, Ctrl+L, a new
+//! tab) selects the whole address, so one keystroke replaces it; with the
+//! keyboard there, a click places the caret, a double click selects a word
+//! and a triple click everything; Ctrl+A selects all, Shift with the arrow
+//! keys, Home and End extends a selection, and typing, Backspace, Delete or
+//! a paste replace it.
+//!
+//! **Clipboard.** In the address bar Ctrl+C copies the selection (the
+//! whole address when nothing is selected), Ctrl+X cuts it and Ctrl+V (or
+//! Shift+Insert) pastes, through the compositor's clipboard
 //! (`sovereign-wire` v4).
+//!
+//! **Page console.** A page's console lines are logged without the query
+//! or fragment of any address in them (cut before the length cap, so the
+//! message survives).
 //!
 //! **The assistant's bridge.** [`Browser::call`] serves the
 //! `app.ai.browser.*` intents (the caller was checked by the app); the
@@ -81,6 +95,7 @@ use sovereign_gfx::{Damage, Font, Image, Rect};
 use sovereign_wire::{Area, Assembly, Event, KeyState, PointerButton, Request, VERSION, clipboard_chunks, mods};
 
 use crate::address;
+use crate::chrome;
 use crate::engine::{Button, EngineHost, Input, Notice, WebEngine};
 
 /// The name the browser gives the compositor.
@@ -114,26 +129,41 @@ const TAB_COLS: i32 = 26;
 /// Most `blocked` lines logged per page load.
 const MAX_BLOCK_LOG: u32 = 20;
 
-/// Toolbar background.
-pub const BAR: Color = rgb(0x1f, 0x23, 0x2d);
-/// Toolbar text and icons.
-pub const BAR_INK: Color = rgb(0xd5, 0xd9, 0xe2);
-/// A button that cannot be used.
-pub const BAR_DIM: Color = rgb(0x5c, 0x63, 0x70);
-/// The address field.
-pub const FIELD: Color = rgb(0x2b, 0x30, 0x3c);
-/// The address field with the keyboard.
-pub const FIELD_ACTIVE: Color = rgb(0x34, 0x3a, 0x48);
+/// The toolbar and the focused tab (Edge-style layered charcoal: the
+/// tab strip darkest, the toolbar and the tab it shows lifted above it).
+pub const BAR: Color = rgb(0x2c, 0x2c, 0x2f);
+/// The focused tab's edge, a shade lighter than the toolbar.
+pub const TAB_EDGE: Color = rgb(0x3e, 0x3e, 0x43);
+/// A tab shown in another pane.
+pub const TAB_PANE: Color = rgb(0x25, 0x25, 0x28);
+/// Toolbar text and icons; the focused tab's title.
+pub const BAR_INK: Color = rgb(0xec, 0xec, 0xee);
+/// Other tabs' titles.
+pub const TAB_INK: Color = rgb(0xb4, 0xb4, 0xba);
+/// A button that cannot be used, a sleeping tab.
+pub const BAR_DIM: Color = rgb(0x6a, 0x6a, 0x71);
+/// The address pill.
+pub const FIELD: Color = rgb(0x1f, 0x1f, 0x22);
+/// The address pill's edge.
+pub const FIELD_EDGE: Color = rgb(0x3a, 0x3a, 0x3f);
+/// The address pill with the keyboard.
+pub const FIELD_ACTIVE: Color = rgb(0x1a, 0x1a, 0x1c);
 /// The focus ring, caret and loading mark.
-pub const ACCENT: Color = rgb(0x4f, 0x8c, 0xff);
+pub const ACCENT: Color = rgb(0x60, 0xcd, 0xff);
+/// Selected text in the address bar.
+pub const SELECTION: Color = rgb(0x1d, 0x5c, 0x8f);
 /// An error in the address bar.
 pub const ERROR: Color = rgb(0xff, 0x7b, 0x86);
 /// The page area before the first frame.
 pub const BLANK: Color = rgb(0xff, 0xff, 0xff);
 /// The tab strip and the lines between panes.
-pub const STRIP: Color = rgb(0x17, 0x1a, 0x22);
+pub const STRIP: Color = rgb(0x1c, 0x1c, 0x1e);
+/// The thin line between two tabs in the background.
+pub const SEPARATOR: Color = rgb(0x3a, 0x3a, 0x3e);
 /// A hovered close button's disc.
-pub const CLOSE_HOVER: Color = rgb(0x4a, 0x52, 0x63);
+pub const CLOSE_HOVER: Color = rgb(0x45, 0x45, 0x4a);
+/// Two clicks within this many ms on the same spot are a double click.
+const DOUBLE_CLICK_MS: u64 = 500;
 
 /// Linux key codes the browser uses itself.
 mod keys {
@@ -144,6 +174,8 @@ mod keys {
     pub const BACKSPACE: u16 = 14;
     pub const TAB: u16 = 15;
     pub const W: u16 = 17;
+    pub const A: u16 = 30;
+    pub const X: u16 = 45;
     pub const R: u16 = 19;
     pub const T: u16 = 20;
     pub const ENTER: u16 = 28;
@@ -174,28 +206,15 @@ mod keys {
     }
 }
 
-/// Toolbar buttons.
+/// Toolbar buttons (the vertical tab strip has Ctrl+B, not a button).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Tool {
     Back,
     Forward,
     Reload,
-    Strip,
 }
 
-const TOOLS: [Tool; 4] = [Tool::Back, Tool::Forward, Tool::Reload, Tool::Strip];
-
-/// 8x8 icons, drawn at the toolbar's scale.
-const ICON_BACK: [&str; 8] =
-    ["...#....", "..##....", ".#######", "########", ".#######", "..##....", "...#....", "........"];
-const ICON_FORWARD: [&str; 8] =
-    ["....#...", "....##..", "#######.", "########", "#######.", "....##..", "....#...", "........"];
-const ICON_RELOAD: [&str; 8] =
-    ["..####.#", ".#....##", "#....###", "#.......", "#.......", ".#....#.", "..####..", "........"];
-const ICON_STOP: [&str; 8] =
-    ["#......#", ".#....#.", "..#..#..", "...##...", "...##...", "..#..#..", ".#....#.", "#......#"];
-const ICON_STRIP: [&str; 8] =
-    ["########", "#..#....", "#..#....", "#..#....", "#..#....", "#..#....", "########", "........"];
+const TOOLS: [Tool; 3] = [Tool::Back, Tool::Forward, Tool::Reload];
 
 /// Sizes from the screen's font.
 #[derive(Clone, Copy, Debug)]
@@ -203,8 +222,6 @@ struct Metrics {
     font: &'static Font,
     /// Toolbar height.
     bar: i32,
-    /// Icon scale (pixels per icon cell).
-    scale: i32,
     pad: i32,
 }
 
@@ -213,8 +230,7 @@ impl Metrics {
         let font = Font::for_screen(screen_height);
         let pad = (font.width as i32 / 2).max(4);
         let bar = font.height as i32 + 2 * pad + 4;
-        let scale = (font.height as i32 / 8).max(1);
-        Self { font, bar, scale, pad }
+        Self { font, bar, pad }
     }
 
     /// Toolbar button `i`, the toolbar's top at `y0`.
@@ -418,6 +434,14 @@ pub struct Browser {
     /// The address bar's text and caret (a char index).
     text: String,
     caret: usize,
+    /// The other end of the address bar's selection (a char index; the
+    /// selection runs between it and the caret).
+    anchor: Option<usize>,
+    /// The first character the address bar shows.
+    bar_first: usize,
+    /// The last press on the address bar: when, at which character, and
+    /// how many presses in a row (double and triple clicks).
+    last_click: Option<(u64, usize, u8)>,
     /// Why the last typed address was refused.
     error: Option<String>,
     shown_title: String,
@@ -485,6 +509,9 @@ impl Browser {
             focus: Focus::Page,
             text: start.to_string(),
             caret: start.chars().count(),
+            anchor: None,
+            bar_first: 0,
+            last_click: None,
             error: None,
             shown_title: TITLE.into(),
             pressed: None,
@@ -1165,6 +1192,7 @@ impl Browser {
         if self.focus != Focus::Address {
             self.text = address::display(&self.tabs[i].url, &self.share);
             self.caret = self.text.chars().count();
+            self.anchor = None;
         }
         let shown = shown_title(&self.tabs[i].shown_title());
         if shown != self.shown_title {
@@ -1237,11 +1265,16 @@ impl Browser {
         }
     }
 
-    /// Copy the address bar's text to the compositor's clipboard.
+    /// Copy the address bar's selection (all of it when nothing is
+    /// selected) to the compositor's clipboard.
     fn copy_address(&mut self) {
-        match clipboard_chunks(WINDOW, &self.text) {
+        let text = match self.selection() {
+            Some((a, b)) => self.text.chars().skip(a).take(b - a).collect(),
+            None => self.text.clone(),
+        };
+        match clipboard_chunks(WINDOW, &text) {
             Some(reqs) => {
-                self.log.push(format!("copied {} bytes", self.text.len()));
+                self.log.push(format!("copied {} bytes", text.len()));
                 self.out.extend(reqs);
             }
             None => self.log.push("copy: the address is too long for the clipboard".into()),
@@ -1262,6 +1295,7 @@ impl Browser {
         if self.focus != Focus::Address {
             return;
         }
+        self.delete_selection();
         let room = 2048usize.saturating_sub(self.text.chars().count());
         let clean: String = text
             .chars()
@@ -1292,8 +1326,87 @@ impl Browser {
             self.focus_engines();
         }
         if focus == Focus::Address {
-            self.caret = self.text.chars().count();
+            self.select_all();
+        } else {
+            self.anchor = None;
         }
+    }
+
+    /// The selected characters of the address bar, `(start, end)`, if any.
+    fn selection(&self) -> Option<(usize, usize)> {
+        let a = self.anchor?;
+        (a != self.caret).then(|| (a.min(self.caret), a.max(self.caret)))
+    }
+
+    /// Select the whole address (the caret at its end).
+    fn select_all(&mut self) {
+        self.caret = self.text.chars().count();
+        self.anchor = Some(0);
+    }
+
+    /// Delete the selected characters (the caret where they were).
+    /// Whether anything was selected.
+    fn delete_selection(&mut self) -> bool {
+        let sel = self.selection();
+        self.anchor = None;
+        let Some((a, b)) = sel else { return false };
+        let at = |s: &str, i: usize| s.char_indices().nth(i).map_or(s.len(), |(b, _)| b);
+        let (x, y) = (at(&self.text, a), at(&self.text, b));
+        self.text.replace_range(x..y, "");
+        self.caret = a;
+        true
+    }
+
+    /// Select the word around character `i` (letters, digits, `-` and
+    /// `_`; anything else alone).
+    fn select_word(&mut self, i: usize) {
+        let chars: Vec<char> = self.text.chars().collect();
+        if chars.is_empty() {
+            return;
+        }
+        let i = i.min(chars.len() - 1);
+        let word = |c: char| c.is_alphanumeric() || c == '-' || c == '_';
+        let (mut a, mut b) = (i, i + 1);
+        if word(chars[i]) {
+            while a > 0 && word(chars[a - 1]) {
+                a -= 1;
+            }
+            while b < chars.len() && word(chars[b]) {
+                b += 1;
+            }
+        }
+        self.anchor = Some(a);
+        self.caret = b;
+    }
+
+    /// A press on the address bar at `x`: on an address bar without the
+    /// keyboard it takes the keyboard and selects the whole address; with
+    /// it, it places the caret, a double click selects the word and a
+    /// triple click the whole address.
+    fn press_field(&mut self, x: i32) {
+        let Some(m) = self.m else { return };
+        let field = m.field(self.bar_y(), self.size.0);
+        let fw = m.font.width as i32;
+        let len = self.text.chars().count();
+        let i = (self.bar_first + ((x - field.x - field.h / 2 + fw / 2).max(0) / fw) as usize).min(len);
+        let n = match self.last_click {
+            Some((t, at, n)) if self.now.saturating_sub(t) <= DOUBLE_CLICK_MS && at.abs_diff(i) <= 1 => n % 3 + 1,
+            _ => 1,
+        };
+        self.last_click = Some((self.now, i, n));
+        if self.focus != Focus::Address {
+            self.set_focus(Focus::Address);
+        } else {
+            match n {
+                1 => {
+                    self.caret = i;
+                    self.anchor = None;
+                }
+                2 => self.select_word(i),
+                _ => self.select_all(),
+            }
+        }
+        self.paint_bar();
     }
 
     fn key(&mut self, code: u16, state: KeyState, m: u8, ch: Option<char>) {
@@ -1372,10 +1485,47 @@ impl Browser {
         if state == KeyState::Pressed {
             match code {
                 keys::C if ctrl && !alt => return self.copy_address(),
+                keys::X if ctrl && !alt => {
+                    if self.selection().is_some() {
+                        self.copy_address();
+                        self.delete_selection();
+                        self.error = None;
+                        self.paint_bar();
+                    }
+                    return;
+                }
                 keys::V if ctrl && !alt => return self.ask_paste(),
                 keys::INSERT if shift && !ctrl && !alt => return self.ask_paste(),
+                keys::A if ctrl && !alt => {
+                    self.select_all();
+                    return self.paint_bar();
+                }
                 _ => {}
             }
+        }
+        // Moving the caret: Shift extends the selection; without it a
+        // selection collapses (Left and Right to its start and end).
+        let moved = match code {
+            keys::LEFT => Some(match self.selection() {
+                Some((a, _)) if !shift => a,
+                _ => self.caret.saturating_sub(1),
+            }),
+            keys::RIGHT => Some(match self.selection() {
+                Some((_, b)) if !shift => b,
+                _ => (self.caret + 1).min(len),
+            }),
+            keys::HOME => Some(0),
+            keys::END => Some(len),
+            _ => None,
+        };
+        if let Some(to) = moved {
+            if shift {
+                self.anchor.get_or_insert(self.caret);
+            } else {
+                self.anchor = None;
+            }
+            self.caret = to;
+            return self.paint_bar();
         }
         match code {
             keys::ENTER | keys::KPENTER => {
@@ -1390,6 +1540,9 @@ impl Browser {
                 self.error = None;
                 self.set_focus(Focus::Page);
             }
+            // With a selection, Backspace and Delete remove it, and a typed
+            // character replaces it.
+            keys::BACKSPACE | keys::DELETE if self.delete_selection() => {}
             keys::BACKSPACE if self.caret > 0 => {
                 let (a, b) = (at(&self.text, self.caret - 1), at(&self.text, self.caret));
                 self.text.replace_range(a..b, "");
@@ -1399,12 +1552,9 @@ impl Browser {
                 let (a, b) = (at(&self.text, self.caret), at(&self.text, self.caret + 1));
                 self.text.replace_range(a..b, "");
             }
-            keys::LEFT => self.caret = self.caret.saturating_sub(1),
-            keys::RIGHT => self.caret = (self.caret + 1).min(len),
-            keys::HOME => self.caret = 0,
-            keys::END => self.caret = len,
             _ => match ch.filter(|c| !c.is_control() && !ctrl && !alt) {
-                Some(c) if len < 2048 => {
+                Some(c) if len < 2048 || self.selection().is_some() => {
+                    self.delete_selection();
                     let b = at(&self.text, self.caret);
                     self.text.insert(b, c);
                     self.caret += 1;
@@ -1521,17 +1671,13 @@ impl Browser {
         if pressed {
             self.pressed = tool;
             if tool.is_none() && self.m.is_some_and(|m| m.field(self.bar_y(), self.size.0).contains(x, y)) {
-                self.set_focus(Focus::Address);
-                self.paint_bar();
+                self.press_field(x);
             }
             return;
         }
         if tool.is_some() && tool == self.pressed.take() {
             let i = self.focused_tab();
             let (back, forward) = i.map_or((false, false), |i| (self.tabs[i].back, self.tabs[i].forward));
-            if tool == Some(Tool::Strip) {
-                return self.toggle_vertical();
-            }
             if let Some(e) = i.and_then(|i| self.tabs[i].engine.as_mut()) {
                 match tool {
                     Some(Tool::Back) if back => e.back(),
@@ -1766,7 +1912,10 @@ impl Browser {
                 }
             }
             Notice::Status(_) => {}
-            Notice::Console(line) => self.log.push(format!("console: {}", line.chars().take(200).collect::<String>())),
+            Notice::Console(line) => {
+                let line = without_queries(&line);
+                self.log.push(format!("console: {}", line.chars().take(300).collect::<String>()));
+            }
             Notice::Failed(why) => {
                 self.log.push(format!("failed: {why}"));
                 let uid = self.tabs[i].uid;
@@ -1900,18 +2049,26 @@ impl Browser {
         }
         let (rects, plus) = if self.vertical { self.strip_rows() } else { self.top_tabs() };
         let focused = self.focused_tab();
+        // Each tab: its label, ink, and background (the focused one lifted
+        // to the toolbar's shade, one shown in another pane a little).
         let labels: Vec<(String, Color, Option<Color>)> = (0..self.tabs.len())
             .map(|i| {
                 let label = if self.vertical { format!("{} {}", i + 1, self.tab_label(i)) } else { self.tab_label(i) };
-                let ink = if self.tabs[i].engine.is_none() { BAR_DIM } else { BAR_INK };
+                let ink = if self.tabs[i].engine.is_none() {
+                    BAR_DIM
+                } else if Some(i) == focused {
+                    BAR_INK
+                } else {
+                    TAB_INK
+                };
                 let bg = if Some(i) == focused {
-                    Some(if self.vertical { FIELD_ACTIVE } else { BAR })
+                    Some(BAR)
                 } else if self.panes.contains(&i) {
-                    Some(FIELD)
+                    Some(TAB_PANE)
                 } else {
                     None
                 };
-                (label, if Some(i) == focused { ACCENT } else { ink }, bg)
+                (label, ink, bg)
             })
             .collect();
         let blocked = focused.map_or(0, |i| self.tabs[i].blocked);
@@ -1922,26 +2079,41 @@ impl Browser {
         let mut c = c.clipped(area);
         c.fill(area, STRIP);
         let fw = m.font.width as i32;
+        let radius = m.pad.max(6);
         for (i, ((label, ink, bg), (r, x))) in labels.iter().zip(&rects).enumerate() {
-            if let Some(bg) = bg {
-                c.fill_rounded(*r, 4, *bg);
-                if !vertical {
-                    // The focused tab runs into the toolbar below it.
-                    c.fill(Rect::new(r.x, r.bottom() - 4, r.w, 4), *bg);
+            match bg {
+                // The focused tab of the top row: rounded at the top, a
+                // shade-lighter edge, running into the toolbar below.
+                Some(bg) if !vertical && *bg == BAR => {
+                    chrome::rounded(&mut c, *r, radius, true, TAB_EDGE);
+                    let inner = Rect::new(r.x + 1, r.y + 1, r.w - 2, r.h - 1);
+                    chrome::rounded(&mut c, inner, radius - 1, true, BAR);
+                }
+                Some(bg) => chrome::rounded(&mut c, *r, radius, !vertical, *bg),
+                None => {
+                    // A thin line between two tabs in the background.
+                    let next_plain = labels.get(i + 1).is_some_and(|l| l.2.is_none());
+                    if !vertical && next_plain {
+                        let lx = r.right() + (rects[i + 1].0.x - r.right()) / 2;
+                        c.fill(Rect::new(lx, r.y + r.h / 4, 1, r.h / 2), SEPARATOR);
+                    }
                 }
             }
-            let room = (x.x - r.x - m.pad / 2).max(0);
+            let room = (x.x - r.x - m.pad).max(0);
             let cols = (room / fw).max(0) as usize;
             let text: String = label.chars().take(cols).map(|ch| if m.font.has(ch) { ch } else { '?' }).collect();
             let ty = r.y + (r.h - m.font.height as i32) / 2;
-            c.clipped(Rect::new(r.x, r.y, room + m.pad / 2, r.h)).text(m.font, r.x + m.pad / 2, ty, &text, *ink);
+            c.clipped(Rect::new(r.x, r.y, room + m.pad, r.h)).text(m.font, r.x + m.pad, ty, &text, *ink);
             if hover == Some(i) {
-                c.fill_rounded(*x, x.w / 2, CLOSE_HOVER);
+                chrome::rounded(&mut c, *x, x.w / 2, false, CLOSE_HOVER);
             }
-            c.glyph(m.font, x.x + (x.w - fw) / 2, x.y + (x.h - m.font.height as i32) / 2, '\u{d7}', BAR_INK);
+            let s = x.w / 2;
+            let icon = Rect::new(x.x + (x.w - s) / 2, x.y + (x.h - s) / 2, s, s);
+            chrome::stroke(&mut c, icon, chrome::CLOSE, 130, if bg.is_some() { BAR_INK } else { TAB_INK });
         }
-        let ty = plus.y + (plus.h - m.font.height as i32) / 2;
-        c.text(m.font, plus.x + (plus.w - fw).max(0) / 2, ty, "+", BAR_INK);
+        let s = (m.font.height as i32 * 3 / 4).min(plus.w).min(plus.h);
+        let icon = Rect::new(plus.x + (plus.w - s) / 2, plus.y + (plus.h - s) / 2, s, s);
+        chrome::stroke(&mut c, icon, chrome::PLUS, 110, BAR_INK);
         if vertical && blocked > 0 {
             c.text(m.font, area.x + m.pad / 2 + 2, plus.bottom() + m.pad / 2, &format!("{blocked} blocked"), BAR_DIM);
         }
@@ -1956,41 +2128,61 @@ impl Browser {
         let (back, forward, loading) = t.map_or((false, false, false), |t| (t.back, t.forward, t.loading));
         let error = self.error.clone().or_else(|| t.and_then(|t| t.error.clone()));
         let y0 = self.bar_y();
+        let field = m.field(y0, w);
+        let round = field.h / 2;
+        let fw = m.font.width as i32;
+        let cols = ((field.w - 2 * round) / fw).max(1) as usize;
+        let active = self.focus == Focus::Address;
+        // Keep the caret in view.
+        let first = if active { self.caret.saturating_sub(cols.saturating_sub(1)) } else { 0 };
+        self.bar_first = first;
+        let (selection, caret, window_focused) = (self.selection(), self.caret, self.window_focused);
         let (Some(img), Some(d)) = (self.image.as_mut(), self.damage.as_mut()) else { return };
         let mut c = img.canvas();
         let bar = Rect::new(0, y0, w as i32, m.bar);
         c.fill(bar, BAR);
-        let tools = [(ICON_BACK, back), (ICON_FORWARD, forward), (ICON_RELOAD, true), (ICON_STRIP, true)];
+        let tools = [
+            (chrome::BACK, back),
+            (chrome::FORWARD, forward),
+            (if loading { chrome::STOP } else { chrome::RELOAD }, true),
+        ];
         for (i, (icon, on)) in tools.into_iter().enumerate() {
             let r = m.button(y0, i as i32);
-            let icon = if i == 2 && loading { ICON_STOP } else { icon };
-            let ink = if on { BAR_INK } else { BAR_DIM };
-            let s = m.scale;
-            c.mask(r.x + (r.w - 8 * s) / 2, r.y + (r.h - 8 * s) / 2, &icon, s, |ch| (ch == '#').then_some(ink));
+            let s = r.h * 5 / 8;
+            let r = Rect::new(r.x + (r.w - s) / 2, r.y + (r.h - s) / 2, s, s);
+            chrome::stroke(&mut c, r, icon, 115, if on { BAR_INK } else { BAR_DIM });
         }
-        let field = m.field(y0, w);
-        let active = self.focus == Focus::Address;
-        c.fill_rounded(field, 4, if active { FIELD_ACTIVE } else { FIELD });
+        // The address pill: fully rounded, a thin edge, an accent ring
+        // while it has the keyboard.
+        let inset = |r: Rect, n: i32| Rect::new(r.x + n, r.y + n, r.w - 2 * n, r.h - 2 * n);
         if active {
-            c.outline(field, 1, ACCENT);
+            chrome::rounded(&mut c, field, round, false, ACCENT);
+            chrome::rounded(&mut c, inset(field, 2), round - 2, false, FIELD_ACTIVE);
+        } else {
+            chrome::rounded(&mut c, field, round, false, FIELD_EDGE);
+            chrome::rounded(&mut c, inset(field, 1), round - 1, false, FIELD);
         }
-        let inner = Rect::new(field.x + m.pad, field.y, field.w - 2 * m.pad, field.h);
+        let inner = Rect::new(field.x + round, field.y, field.w - 2 * round, field.h);
         let ty = field.y + (field.h - m.font.height as i32) / 2;
-        let fw = m.font.width as i32;
-        let cols = (inner.w / fw).max(1) as usize;
         let (text, ink) = match (&error, active) {
             (Some(e), false) => (e.clone(), ERROR),
             _ => (shown, BAR_INK),
         };
-        // Keep the caret in view.
-        let first = if active { self.caret.saturating_sub(cols.saturating_sub(1)) } else { 0 };
         let visible: String =
             text.chars().skip(first).take(cols).map(|c| if m.font.has(c) { c } else { '?' }).collect();
+        let selection = if active { selection } else { None };
         {
             let mut t = c.clipped(inner);
+            if let Some((a, b)) = selection {
+                let (a, b) = (a.max(first), b.min(first + cols));
+                if a < b {
+                    let x = inner.x + (a - first) as i32 * fw;
+                    t.fill(Rect::new(x, ty - 1, (b - a) as i32 * fw, m.font.height as i32 + 2), SELECTION);
+                }
+            }
             t.text(m.font, inner.x, ty, &visible, ink);
-            if active && self.window_focused {
-                let x = inner.x + (self.caret - first) as i32 * fw;
+            if active && window_focused && selection.is_none() {
+                let x = inner.x + (caret - first) as i32 * fw;
                 t.fill(Rect::new(x, ty, 2, m.font.height as i32), ACCENT);
             }
         }
@@ -1999,6 +2191,39 @@ impl Browser {
         }
         d.add(bar);
     }
+}
+
+/// A page's console line for the log: every `http`/`https` address in it
+/// loses its query and fragment (they may hold sign-in state or what was
+/// searched), keeping a script position after it (`:LINE:COLUMN`), so the
+/// message itself survives the log's length cap.
+fn without_queries(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut rest = line;
+    while let Some(i) = rest.find("http://").into_iter().chain(rest.find("https://")).min() {
+        out.push_str(&rest[..i]);
+        let url = &rest[i..];
+        let end = url
+            .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | '<' | '>' | '(' | ')'))
+            .unwrap_or(url.len());
+        let token = &url[..end];
+        match token.find(['?', '#']) {
+            Some(q) => {
+                // A trailing `:LINE` or `:LINE:COLUMN` is the script position.
+                let tail = token.rsplitn(3, ':').take(2).collect::<Vec<_>>();
+                let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+                let n = tail.iter().take_while(|p| digits(p)).count();
+                let pos: usize = tail[..n].iter().map(|p| p.len() + 1).sum();
+                let pos = if token.len() - pos > q { &token[token.len() - pos..] } else { "" };
+                out.push_str(&token[..q]);
+                out.push_str(pos);
+            }
+            None => out.push_str(token),
+        }
+        rest = &url[end..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// `data` cut to one bus reply.
@@ -2582,5 +2807,157 @@ mod tests {
             b.image(WINDOW).expect("image").pixels().to_vec()
         };
         assert_eq!(run(), run());
+    }
+
+    /// A point on character `i` of the address bar (its left half).
+    fn on_char(b: &Browser, i: usize) -> (i32, i32) {
+        let m = b.m.expect("metrics");
+        let f = m.field(b.bar_y(), b.size.0);
+        (f.x + f.h / 2 + i as i32 * m.font.width as i32 + 1, f.y + f.h / 2)
+    }
+
+    fn click_at(b: &mut Browser, now: u64, (x, y): (i32, i32)) {
+        b.tick(now);
+        click(b, PointerButton::Left, x, y);
+    }
+
+    #[test]
+    fn a_click_on_the_address_bar_selects_the_whole_address() {
+        let mut b = opened("sovereign:start");
+        settle(&mut b);
+        assert_eq!(b.focus, Focus::Page);
+        let p = on_char(&b, 3);
+        click_at(&mut b, 1000, p);
+        assert_eq!((b.focus, b.selection()), (Focus::Address, Some((0, 15))));
+        // The selection shows behind the text, and no caret with it.
+        let m = b.m.expect("metrics");
+        let f = m.field(b.bar_y(), b.size.0);
+        let ty = f.y + (f.h - m.font.height as i32) / 2;
+        let img = b.image(WINDOW).expect("image");
+        assert_eq!(img.pixel((f.x + f.h / 2 + 1) as u32, (ty - 1) as u32), Some(SELECTION));
+        // One keystroke replaces it.
+        key(&mut b, 0, 0, Some('x'));
+        assert_eq!((b.address(), b.selection(), b.caret), ("x", None, 1));
+        // With the keyboard already there, a click places the caret.
+        key(&mut b, keys::ESC, 0, None);
+        let p = on_char(&b, 2);
+        click_at(&mut b, 5000, p);
+        assert_eq!(b.selection(), Some((0, 15)), "the bar had lost the keyboard: all again");
+        click_at(&mut b, 9000, p);
+        assert_eq!((b.selection(), b.caret), (None, 2));
+    }
+
+    #[test]
+    fn double_and_triple_clicks_select_a_word_and_the_address() {
+        let mut b = opened("sovereign:start");
+        settle(&mut b);
+        key(&mut b, keys::L, mods::CTRL, Some('l'));
+        for c in "example.org/some-path?q=1".chars() {
+            key(&mut b, 0, 0, Some(c));
+        }
+        let p = on_char(&b, 2);
+        click_at(&mut b, 1000, p);
+        assert_eq!((b.selection(), b.caret), (None, 2));
+        click_at(&mut b, 1200, p);
+        assert_eq!(b.selection(), Some((0, 7)), "a double click: \"example\"");
+        click_at(&mut b, 1400, p);
+        assert_eq!(b.selection(), Some((0, 25)), "a triple click: all of it");
+        // Slower clicks are single ones; a double click on "some-path".
+        let p = on_char(&b, 14);
+        click_at(&mut b, 3000, p);
+        click_at(&mut b, 3300, p);
+        assert_eq!(b.selection(), Some((12, 21)));
+        // Backspace removes the selection in one keystroke.
+        key(&mut b, keys::BACKSPACE, 0, None);
+        assert_eq!((b.address(), b.caret), ("example.org/?q=1", 12));
+        // A double click on punctuation selects it alone.
+        let p = on_char(&b, 7);
+        click_at(&mut b, 6000, p);
+        click_at(&mut b, 6100, p);
+        assert_eq!(b.selection(), Some((7, 8)));
+    }
+
+    #[test]
+    fn ctrl_l_and_ctrl_a_select_all_and_typing_replaces_it() {
+        let mut b = opened("sovereign:start");
+        settle(&mut b);
+        key(&mut b, keys::L, mods::CTRL, Some('l'));
+        assert_eq!(b.selection(), Some((0, 15)));
+        key(&mut b, 0, 0, Some('a'));
+        assert_eq!(b.address(), "a", "one keystroke replaced the address");
+        for c in "bc".chars() {
+            key(&mut b, 0, 0, Some(c));
+        }
+        // Ctrl+L again with the keyboard already in the bar: all again.
+        key(&mut b, keys::L, mods::CTRL, Some('l'));
+        assert_eq!(b.selection(), Some((0, 3)));
+        key(&mut b, keys::LEFT, 0, None);
+        assert_eq!((b.selection(), b.caret), (None, 0), "Left goes to the selection's start");
+        key(&mut b, keys::A, mods::CTRL, Some('a'));
+        assert_eq!(b.selection(), Some((0, 3)));
+        key(&mut b, keys::RIGHT, 0, None);
+        assert_eq!((b.selection(), b.caret), (None, 3), "Right goes to its end");
+        // Shift extends a selection from the caret.
+        key(&mut b, keys::HOME, mods::SHIFT, None);
+        key(&mut b, keys::RIGHT, mods::SHIFT, None);
+        assert_eq!(b.selection(), Some((1, 3)));
+        b.take_requests();
+        key(&mut b, keys::C, mods::CTRL, Some('c'));
+        let r = b.take_requests();
+        assert!(matches!(&r[0], Request::SetClipboard { bytes, .. } if bytes == b"bc"), "{r:?}");
+        key(&mut b, keys::X, mods::CTRL, Some('x'));
+        let r = b.take_requests();
+        assert!(matches!(&r[0], Request::SetClipboard { bytes, .. } if bytes == b"bc"), "{r:?}");
+        assert_eq!((b.address(), b.selection()), ("a", None));
+        // A paste replaces a selection too.
+        key(&mut b, keys::A, mods::CTRL, Some('a'));
+        key(&mut b, keys::V, mods::CTRL, Some('v'));
+        let r = b.take_requests();
+        let Some(Request::RequestPaste { serial, .. }) = r.first().cloned() else { panic!("{r:?}") };
+        let bytes = b"example.org".to_vec();
+        b.handle(Event::Paste { id: WINDOW, serial, total: bytes.len() as u32, offset: 0, bytes }).expect("paste");
+        assert_eq!(b.address(), "example.org");
+        // Delete removes a selection; Ctrl+A in the page is the page's.
+        key(&mut b, keys::A, mods::CTRL, Some('a'));
+        key(&mut b, keys::DELETE, 0, None);
+        assert_eq!(b.address(), "");
+    }
+
+    #[test]
+    fn the_toolbar_has_no_tab_strip_button() {
+        let mut b = opened("sovereign:start");
+        settle(&mut b);
+        assert_eq!(TOOLS, [Tool::Back, Tool::Forward, Tool::Reload]);
+        // Where the strip button was, the address bar begins.
+        let m = b.m.expect("metrics");
+        let old = m.button(b.bar_y(), 3);
+        assert!(m.field(b.bar_y(), b.size.0).contains(old.x + old.w / 2, old.y + old.h / 2));
+        let (x, y) = mid(old);
+        click_at(&mut b, 1000, (x, y));
+        assert_eq!(b.focus, Focus::Address);
+        assert!(!b.vertical, "Ctrl+B, not a button, shows the vertical strip");
+        key(&mut b, keys::B, mods::CTRL, Some('b'));
+        assert!(b.vertical);
+    }
+
+    #[test]
+    fn console_lines_lose_their_queries() {
+        assert_eq!(
+            without_queries("Error at https://claude.ai/new?x=1&utm=2:13:991 document.fonts.add is not a function"),
+            "Error at https://claude.ai/new:13:991 document.fonts.add is not a function"
+        );
+        assert_eq!(
+            without_queries("see https://www.google.com/search?q=claude+ai&sxsrf=ABC#top and http://a.b/c?d"),
+            "see https://www.google.com/search and http://a.b/c"
+        );
+        assert_eq!(without_queries("at http://localhost:8080/a.js:3:4 (x)"), "at http://localhost:8080/a.js:3:4 (x)");
+        assert_eq!(without_queries("\"https://x.y/p#frag\" no address"), "\"https://x.y/p\" no address");
+        assert_eq!(without_queries("plain text"), "plain text");
+        let mut b = opened("sovereign:start");
+        settle(&mut b);
+        b.take_log();
+        let i = b.focused_tab().expect("tab");
+        b.notice(i, Notice::Console(format!("Error: Error at https://claude.ai/?q={}:1:5 boom", "x".repeat(300))));
+        assert_eq!(b.take_log(), ["console: Error: Error at https://claude.ai/:1:5 boom"]);
     }
 }

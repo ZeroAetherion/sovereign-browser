@@ -29,6 +29,7 @@
 pub mod address;
 pub mod app;
 pub mod browser;
+pub mod chrome;
 pub mod engine;
 pub mod filter;
 pub mod net_angel;
