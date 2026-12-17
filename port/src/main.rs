@@ -137,6 +137,15 @@ fn servo_host(a: &Args, waker: &app::Waker) -> ServoHost {
     // SpiderMonkey's handlers (the kernel runs fault handlers since v3.4.0,
     // ZeroAetherion/Aetherion#19, but no guest test covers WebAssembly yet).
     prefs.js_wasm_enabled = false;
+    // The CSS Font Loading API (`FontFace`, `document.fonts.add`) and
+    // IndexedDB: Servo implements both behind prefs that are off by default
+    // (servoshell turns them on with its experimental features). claude.ai's
+    // app shell calls `new FontFace` and `document.fonts.add` from inline
+    // scripts and keeps its state in IndexedDB; without them it shows
+    // "Couldn't load this page". IndexedDB lives in a temporary directory
+    // (no config directory is set), so nothing outlives the browser.
+    prefs.dom_fontface_enabled = true;
+    prefs.dom_indexeddb_enabled = true;
     let opts = Opts { certificate_path: a.ca.clone(), host_file: a.hosts.clone().map(Into::into), ..Opts::default() };
     let servo = ServoBuilder::default()
         .opts(opts)
